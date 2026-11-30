@@ -101,8 +101,9 @@ the `Cargo.toml` `version` field.
 
 - **One-button Docket transfer between Herdr computers.** Copy accounts,
   settings, calendar file, and Markdown notes directly over SSH from
-  Settings → Herdr. No cloud service or Git repository is needed; the
-  destination must be fresh, and transfer is one-way.
+  Settings → Herdr. No cloud service or Git repository is needed; if
+  destination data exists, Docket asks before replacing it. Transfer is
+  one-way.
 
 ## [0.5.1] — 2026-11-27
 

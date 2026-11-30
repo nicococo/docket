@@ -19,6 +19,9 @@ pub enum Command {
     Send {
         /// The Herdr machine label or profile ID.
         machine: String,
+        /// Replace the destination's existing Docket data.
+        #[arg(long)]
+        overwrite: bool,
     },
 }
 
@@ -42,11 +45,11 @@ pub fn machines() -> Vec<Machine> {
 
 pub fn run(command: Command, config_path: Option<&Path>) -> Result<()> {
     match command {
-        Command::Send { machine } => send(&machine, config_path),
+        Command::Send { machine, overwrite } => send(&machine, config_path, overwrite),
     }
 }
 
-fn send(selector: &str, config_path: Option<&Path>) -> Result<()> {
+fn send(selector: &str, config_path: Option<&Path>, overwrite: bool) -> Result<()> {
     let machines = machines();
     let matches: Vec<_> = machines
         .iter()
@@ -80,7 +83,7 @@ fn send(selector: &str, config_path: Option<&Path>) -> Result<()> {
         .args([
             "-T",
             &machine.target,
-            "set -e; umask 077; p=\"${XDG_CONFIG_HOME:-$HOME/.config}\"; mkdir -p \"$p\"; d=\"$p/docket\"; test ! -e \"$d\" || { echo 'Docket data already exists; refusing to overwrite' >&2; exit 73; }; t=\"$p/.docket-transfer-$$\"; trap 'rm -rf \"$t\"' EXIT; mkdir \"$t\"; tar -xf - -C \"$t\"; chmod 700 \"$t/credentials\" 2>/dev/null || :; find \"$t/credentials\" -type f -exec chmod 600 {} + 2>/dev/null || :; mv \"$t\" \"$d\"",
+            &format!("set -e; umask 077; p=\"${{XDG_CONFIG_HOME:-$HOME/.config}}\"; mkdir -p \"$p\"; d=\"$p/docket\"; t=\"$p/.docket-transfer-$$\"; b=\"$p/.docket-backup-$$\"; o={overwrite}; if [ -e \"$d\" ] && [ \"$o\" != true ]; then echo 'Docket data already exists; refusing to overwrite' >&2; exit 73; fi; test ! -e \"$b\" || {{ echo 'A previous Docket transfer backup exists; refusing to overwrite' >&2; exit 1; }}; mkdir \"$t\"; trap 'rm -rf \"$t\"' EXIT; tar -xf - -C \"$t\"; chmod 700 \"$t/credentials\" 2>/dev/null || :; find \"$t/credentials\" -type f -exec chmod 600 {{}} + 2>/dev/null || :; if [ -e \"$d\" ]; then mv \"$d\" \"$b\"; if mv \"$t\" \"$d\"; then rm -rf \"$b\"; else mv \"$b\" \"$d\"; exit 1; fi; else mv \"$t\" \"$d\"; fi")
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

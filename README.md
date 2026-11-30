@@ -86,7 +86,7 @@ Memory is a lightweight handoff: agents read relevant notes before work, then ad
 
 Agents can also read cached data with `docket agent calendar list`, `docket agent feeds list`, and `docket agent email list`; `docket agent email read <id>` prints a message body without changing its read state.
 
-Move Docket to another Herdr computer with one button: open Settings → Herdr and choose **Copy setup**. Your accounts, settings, calendar file, and Markdown notes transfer directly over SSH; no cloud or Git repository is needed. The destination must be fresh, and the transfer is one-way. For CLI use, run `docket transfer send <machine-label>`.
+Move Docket to another Herdr computer with one button: open Settings → Herdr and choose **Copy setup**. Your accounts, settings, calendar file, and Markdown notes transfer directly over SSH; no cloud or Git repository is needed. If Docket data already exists there, Docket asks before replacing it. For CLI use, run `docket transfer send <machine-label>`; add `--overwrite` to explicitly replace existing data.
 
 ## Changelog
 

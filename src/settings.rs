@@ -62,6 +62,7 @@ pub struct Settings {
     herdr_new_binding: String,
     herdr_update_status: Arc<Mutex<String>>,
     herdr_machines: Vec<crate::transfer::Machine>,
+    herdr_transfer_confirmation: Arc<Mutex<Option<(String, String)>>>,
 }
 
 impl Settings {
@@ -576,6 +577,7 @@ impl Settings {
                 .into_iter()
                 .filter(|machine| machine.enabled)
                 .collect(),
+            herdr_transfer_confirmation: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -953,7 +955,12 @@ impl Settings {
         else {
             return;
         };
+        self.copy_herdr_setup_to(machine, false);
+    }
+
+    fn copy_herdr_setup_to(&mut self, machine: (String, String), overwrite: bool) {
         let status = Arc::clone(&self.herdr_update_status);
+        let confirmation = Arc::clone(&self.herdr_transfer_confirmation);
         if let Ok(mut text) = status.lock() {
             *text = format!("Copying Docket setup to {}…", machine.1);
         }
@@ -961,20 +968,33 @@ impl Settings {
             let result = std::env::current_exe()
                 .map_err(|error| error.to_string())
                 .and_then(|exe| {
-                    Command::new(exe)
-                        .args(["transfer", "send", &machine.0])
+                    let mut command = Command::new(exe);
+                    command.args(["transfer", "send", &machine.0]);
+                    if overwrite {
+                        command.arg("--overwrite");
+                    }
+                    command
                         .stdin(std::process::Stdio::null())
                         .output()
                         .map_err(|error| error.to_string())
                 });
-            let message = match result {
-                Ok(output) if output.status.success() => format!("Copied setup to {}", machine.1),
-                Ok(output) => format!(
-                    "Copy failed: {}",
-                    Self::command_output(&output.stdout, &output.stderr)
-                ),
-                Err(error) => format!("Could not start transfer: {error}"),
+            let (message, needs_confirmation) = match result {
+                Ok(output) if output.status.success() => {
+                    (format!("Copied setup to {}", machine.1), false)
+                }
+                Ok(output) => {
+                    let details = Self::command_output(&output.stdout, &output.stderr);
+                    if !overwrite && details.contains("Docket data already exists") {
+                        (format!("Docket data exists on {}. Overwrite it? Press Enter or y to confirm; Esc to cancel.", machine.1), true)
+                    } else {
+                        (format!("Copy failed: {details}"), false)
+                    }
+                }
+                Err(error) => (format!("Could not start transfer: {error}"), false),
             };
+            if let Ok(mut pending) = confirmation.lock() {
+                *pending = needs_confirmation.then_some(machine);
+            }
             if let Ok(mut text) = status.lock() {
                 *text = message;
             }
@@ -1043,6 +1063,29 @@ impl Settings {
     }
 
     fn handle_herdr_key(&mut self, key: KeyEvent) -> bool {
+        let pending = self
+            .herdr_transfer_confirmation
+            .lock()
+            .ok()
+            .and_then(|mut pending| pending.take());
+        if let Some(machine) = pending {
+            match key.code {
+                KeyCode::Enter | KeyCode::Char('y' | 'Y') => {
+                    self.copy_herdr_setup_to(machine, true);
+                }
+                KeyCode::Esc | KeyCode::Char('n' | 'N') => {
+                    if let Ok(mut status) = self.herdr_update_status.lock() {
+                        *status = "Copy canceled; destination data is unchanged.".into();
+                    }
+                }
+                _ => {
+                    if let Ok(mut pending_slot) = self.herdr_transfer_confirmation.lock() {
+                        *pending_slot = Some(machine);
+                    }
+                }
+            }
+            return false;
+        }
         match (key.modifiers, key.code) {
             (KeyModifiers::CONTROL, KeyCode::Char('s')) => match self.save() {
                 Ok(()) => {
