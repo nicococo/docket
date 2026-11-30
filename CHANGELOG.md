@@ -95,6 +95,15 @@ the `Cargo.toml` `version` field.
   registrations; every remaining credential file is user-written, so
   `credentials::load` is now the module's only entry point.
 
+## [0.5.2] — 2026-11-30
+
+### Added
+
+- **One-button Docket transfer between Herdr computers.** Copy accounts,
+  settings, calendar file, and Markdown notes directly over SSH from
+  Settings → Herdr. No cloud service or Git repository is needed; the
+  destination must be fresh, and transfer is one-way.
+
 ## [0.5.1] — 2026-11-27
 
 ### Added
