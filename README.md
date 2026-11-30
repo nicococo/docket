@@ -86,6 +86,15 @@ Memory is a lightweight handoff: agents read relevant notes before work, then ad
 
 Agents can also read cached data with `docket agent calendar list`, `docket agent feeds list`, and `docket agent email list`; `docket agent email read <id>` prints a message body without changing its read state.
 
+In Docket Settings → Herdr, choose **Copy setup** under a saved Herdr machine to send your config, account credentials, calendar file, and Markdown notes directly over SSH. The destination must not already have Docket data; the copy is one-way. You can also run `docket transfer send <machine-label>`.
+
+## Changelog
+
+- **Unreleased:** Copy Docket setup to another saved Herdr machine over SSH, including accounts and Markdown notes.
+- **v0.5.1:** Add an installable agent skill for finding Docket, setting up sources, and using notes, memory, and cached data.
+- **v0.5.0:** Add project-, role-, and agent-scoped Markdown memory, stored alongside notes and readable by people and agents.
+- **v0.4.0:** Add CLI commands and an agent guide for setting up named feeds, email accounts, and calendars.
+
 Docket has no telemetry or hosted service. It contacts only the feeds, calendar servers, and mail servers you configure.
 
 ## Development

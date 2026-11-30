@@ -27,6 +27,7 @@ mod settings;
 mod setup_cli;
 mod text;
 mod theme;
+mod transfer;
 mod ui;
 mod widgets;
 mod zoom;
@@ -71,6 +72,11 @@ enum Command {
     Setup {
         #[command(subcommand)]
         command: setup_cli::Command,
+    },
+    /// Copy this Docket setup to a saved Herdr machine over SSH.
+    Transfer {
+        #[command(subcommand)]
+        command: transfer::Command,
     },
 }
 
@@ -219,6 +225,7 @@ fn main() -> Result<()> {
             return match command {
                 Command::Agent { .. } => run_agent_command(command, cli.config.as_deref()),
                 Command::Setup { command } => setup_cli::run(command, cli.config.as_deref()),
+                Command::Transfer { command } => transfer::run(command, cli.config.as_deref()),
             };
         }
 

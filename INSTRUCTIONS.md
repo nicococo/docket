@@ -63,6 +63,8 @@ The skill helps agents find the installed CLI and use Docket's setup, notes, mem
 
 Notes are plain Markdown under the notes folder configured in Settings (`~/.config/docket/notes/` by default). They work in Obsidian. Docket interprets `>` in a note’s first line as a path, and renders board notes from Markdown headings and task lists. Point `notes_dir` at a folder in a private GitHub repository or Obsidian vault to sync it with Git; Git handles syncing and conflicts, not docket. Avoid editing the same note on two machines at once. Keep credentials out of notes.
 
+For a one-time move between computers already connected in Herdr, choose **Copy setup** in Docket Settings → Herdr, or run `docket transfer send <machine-label>`. Docket copies its config, private credential files, and Markdown notes over SSH. The destination must not already contain `~/.config/docket`; the copy is one-way. Review the destination’s config if you use custom file paths.
+
 Agents can use `docket agent notes list|read|add` for shared notes. Use scoped memory for agent knowledge:
 
 ```sh

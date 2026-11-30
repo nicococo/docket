@@ -61,6 +61,7 @@ pub struct Settings {
     herdr_bindings: Vec<String>,
     herdr_new_binding: String,
     herdr_update_status: Arc<Mutex<String>>,
+    herdr_machines: Vec<crate::transfer::Machine>,
 }
 
 impl Settings {
@@ -571,6 +572,10 @@ impl Settings {
             herdr_bindings,
             herdr_new_binding: String::new(),
             herdr_update_status: Arc::new(Mutex::new(String::new())),
+            herdr_machines: crate::transfer::machines()
+                .into_iter()
+                .filter(|machine| machine.enabled)
+                .collect(),
         })
     }
 
@@ -899,7 +904,7 @@ impl Settings {
     }
 
     fn herdr_row_count(&self) -> usize {
-        self.herdr_bindings.len() + 2
+        self.herdr_bindings.len() + self.herdr_machines.len() + 2
     }
 
     fn dirty(&self) -> bool {
@@ -933,6 +938,42 @@ impl Settings {
                     Self::command_output(&output.stdout, &output.stderr)
                 ),
                 Err(error) => format!("Could not run Herdr: {error}"),
+            };
+            if let Ok(mut text) = status.lock() {
+                *text = message;
+            }
+        });
+    }
+
+    fn copy_herdr_setup(&mut self, index: usize) {
+        let Some(machine) = self
+            .herdr_machines
+            .get(index)
+            .map(|m| (m.id.clone(), m.label.clone()))
+        else {
+            return;
+        };
+        let status = Arc::clone(&self.herdr_update_status);
+        if let Ok(mut text) = status.lock() {
+            *text = format!("Copying Docket setup to {}…", machine.1);
+        }
+        thread::spawn(move || {
+            let result = std::env::current_exe()
+                .map_err(|error| error.to_string())
+                .and_then(|exe| {
+                    Command::new(exe)
+                        .args(["transfer", "send", &machine.0])
+                        .stdin(std::process::Stdio::null())
+                        .output()
+                        .map_err(|error| error.to_string())
+                });
+            let message = match result {
+                Ok(output) if output.status.success() => format!("Copied setup to {}", machine.1),
+                Ok(output) => format!(
+                    "Copy failed: {}",
+                    Self::command_output(&output.stdout, &output.stderr)
+                ),
+                Err(error) => format!("Could not start transfer: {error}"),
             };
             if let Ok(mut text) = status.lock() {
                 *text = message;
@@ -1032,6 +1073,13 @@ impl Settings {
                 self.herdr_new_binding.clear();
                 self.editing = true;
             }
+            (_, KeyCode::Enter)
+                if !self.editing
+                    && self.row > self.herdr_bindings.len()
+                    && self.row < self.herdr_row_count() - 1 =>
+            {
+                self.copy_herdr_setup(self.row - self.herdr_bindings.len() - 1);
+            }
             (_, KeyCode::Enter) if self.editing => {
                 let key = self.herdr_new_binding.trim().to_owned();
                 if key.is_empty() {
@@ -1044,7 +1092,7 @@ impl Settings {
                     self.editing = false;
                 }
             }
-            (_, KeyCode::Enter) if self.row == self.herdr_bindings.len() + 1 => {
+            (_, KeyCode::Enter) if self.row == self.herdr_row_count() - 1 => {
                 self.update_herdr_plugin();
             }
             (KeyModifiers::CONTROL, KeyCode::Char('u')) if self.editing => {
@@ -1479,6 +1527,11 @@ impl Settings {
                     "Enter to add".into()
                 },
             ));
+            rows.extend(
+                self.herdr_machines
+                    .iter()
+                    .map(|machine| ("Copy setup".into(), format!("to {}", machine.label))),
+            );
             rows.push(("Update plugin".into(), "Enter to update".into()));
             rows.into_iter()
                 .enumerate()
@@ -1547,6 +1600,12 @@ impl Settings {
             "Herdr toggle key. Use the full sequence, e.g. prefix+i; Herdr's prefix key is configured separately. Press x to remove."
         } else if self.row == self.herdr_bindings.len() {
             "Type the full Herdr sequence, e.g. prefix+i (the prefix key is set in Herdr config); save to apply."
+        } else if self.row < self.herdr_row_count() - 1 {
+            if herdr_status.is_empty() {
+                "Copy config, credentials, calendar file, and Markdown notes over SSH. Refuses to overwrite Docket data; copy is one-way."
+            } else {
+                &herdr_status
+            }
         } else if herdr_status.is_empty() {
             "Update the installed plugin in the background; reopen after it finishes."
         } else {
