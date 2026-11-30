@@ -64,12 +64,12 @@ impl Theme {
                 true,
             ),
             "paper" => Self::from_colors(
-                rgb(246, 239, 220),
-                rgb(35, 34, 47),
-                rgb(171, 56, 48),
-                rgb(33, 102, 119),
-                rgb(110, 67, 146),
-                rgb(126, 90, 15),
+                rgb(24, 22, 26),
+                rgb(255, 246, 226),
+                rgb(228, 103, 68),
+                rgb(89, 204, 191),
+                rgb(190, 153, 230),
+                rgb(238, 193, 91),
                 false,
             ),
             "arcade" => Self::from_colors(
