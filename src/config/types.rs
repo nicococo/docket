@@ -50,6 +50,10 @@ fn default_version() -> u32 {
 #[allow(dead_code)] // surfaced by status bar + command bar render paths.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GlobalConfig {
+    /// Selected built-in palette name or generated `custom:` palette.
+    #[serde(default = "default_theme")]
+    pub theme: String,
+
     #[serde(default = "default_command_key")]
     pub command_key: String,
 
@@ -136,6 +140,10 @@ fn default_command_key() -> String {
     ":".into()
 }
 
+fn default_theme() -> String {
+    "docket".into()
+}
+
 fn default_refresh_on_focus() -> bool {
     true
 }
@@ -147,6 +155,7 @@ fn default_log_level() -> String {
 impl Default for GlobalConfig {
     fn default() -> Self {
         Self {
+            theme: default_theme(),
             command_key: default_command_key(),
             refresh_all_on_focus: default_refresh_on_focus(),
             log_level: default_log_level(),

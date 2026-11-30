@@ -20,7 +20,7 @@ use chrono::{DateTime, Local, Utc};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
     Frame,
@@ -1001,19 +1001,16 @@ impl EmailWidget {
         };
         frame.render_widget(Clear, rect);
 
-        let title_bg = self.theme.text_selected.fg.unwrap_or(Color::Yellow);
         let sender = format_sender(&msg.from_name, &msg.from_address);
         let title = format!(" {sender} ");
         let block = Block::default()
             .borders(Borders::ALL)
+            .style(self.theme.text_plain)
             .border_type(BorderType::Rounded)
             .border_style(self.theme.border_focused)
             .title(Span::styled(
                 truncate(&title, rect.width.saturating_sub(2) as usize),
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(title_bg)
-                    .add_modifier(Modifier::BOLD),
+                self.theme.selected_row_style(),
             ));
         let inner = block.inner(rect);
         frame.render_widget(block, rect);
@@ -1471,10 +1468,7 @@ impl Widget for EmailWidget {
             // focused treatment. Selection highlight always wins so the
             // cursor stays visible regardless of read state.
             let row_style = if is_selected {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(self.theme.text_selected.fg.unwrap_or(Color::LightYellow))
-                    .add_modifier(Modifier::BOLD)
+                self.theme.selected_row_style()
             } else if !unread {
                 self.theme.text_dim
             } else if focused {
@@ -1955,6 +1949,11 @@ impl Widget for EmailWidget {
         let instance = self.instance.clone();
         *self = Self::with_dependencies(instance, new_config, app_theme, cache);
         Ok(())
+    }
+
+    fn set_theme(&mut self, theme: Arc<Theme>) {
+        self.app_theme = theme.clone();
+        self.theme = (*theme).clone();
     }
 
     /// Return whichever tracker is currently in effect — account

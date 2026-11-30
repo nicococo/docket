@@ -6,7 +6,7 @@ use anyhow::{bail, Context, Result};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
     Frame,
@@ -19,7 +19,7 @@ use std::{
 };
 use toml_edit::{DocumentMut, Item, Table};
 
-const TABS: [&str; 5] = ["Email", "Calendar", "Feeds", "Notes", "Herdr"];
+const TABS: [&str; 6] = ["Email", "Calendar", "Feeds", "Notes", "Herdr", "Theme"];
 const HERDR_ACTION: &str = "nicococo.docket.toggle";
 
 #[derive(Clone)]
@@ -63,6 +63,10 @@ pub struct Settings {
     herdr_update_status: Arc<Mutex<String>>,
     herdr_machines: Vec<crate::transfer::Machine>,
     herdr_transfer_confirmation: Arc<Mutex<Option<(String, String)>>>,
+    theme_name: String,
+    original_theme_name: String,
+    theme_row: usize,
+    theme_status: String,
 }
 
 impl Settings {
@@ -71,6 +75,15 @@ impl Settings {
             .with_context(|| format!("Could not read {}", path.display()))?;
         let doc: DocumentMut = original.parse().context("Invalid configuration")?;
         let mut fields = vec![Vec::new(); 4];
+        let theme_name = doc
+            .get("global")
+            .and_then(|global| global.get("theme"))
+            .and_then(Item::as_str)
+            .unwrap_or("docket")
+            .to_owned();
+        let theme_status = crate::theme::Theme::from_name(&theme_name)
+            .check()
+            .join(" · ");
         let mut add = |tab: usize,
                        section: &'static str,
                        array: Option<(&'static str, usize)>,
@@ -578,6 +591,10 @@ impl Settings {
                 .filter(|machine| machine.enabled)
                 .collect(),
             herdr_transfer_confirmation: Arc::new(Mutex::new(None)),
+            theme_name: theme_name.clone(),
+            original_theme_name: theme_name,
+            theme_row: 0,
+            theme_status,
         })
     }
 
@@ -909,6 +926,55 @@ impl Settings {
         self.herdr_bindings.len() + self.herdr_machines.len() + 2
     }
 
+    fn handle_theme_key(&mut self, key: KeyEvent) -> bool {
+        match (key.modifiers, key.code) {
+            (KeyModifiers::CONTROL, KeyCode::Char('s')) => match self.save() {
+                Ok(()) => {
+                    self.saved = true;
+                    return true;
+                }
+                Err(error) => self.error = Some(format!("{error:#}")),
+            },
+            (_, KeyCode::Esc) => return true,
+            (_, KeyCode::Tab) => {
+                self.tab = (self.tab + 1) % TABS.len();
+                self.row = 0;
+            }
+            (_, KeyCode::BackTab) => {
+                self.tab = (self.tab + TABS.len() - 1) % TABS.len();
+                self.row = 0;
+            }
+            (_, KeyCode::Up) => self.theme_row = self.theme_row.saturating_sub(1),
+            (_, KeyCode::Down) => self.theme_row = (self.theme_row + 1).min(6),
+            (_, KeyCode::Enter) if self.theme_row < crate::theme::PRESETS.len() => {
+                self.theme_name = crate::theme::PRESETS[self.theme_row].into();
+                self.check_theme();
+            }
+            (_, KeyCode::Enter) if self.theme_row == 5 => {
+                for _ in 0..32 {
+                    self.theme_name = crate::theme::Theme::random_name();
+                    if crate::theme::Theme::from_name(&self.theme_name)
+                        .check()
+                        .iter()
+                        .all(|issue| !issue.contains("contrast"))
+                    {
+                        break;
+                    }
+                }
+                self.check_theme();
+            }
+            (_, KeyCode::Enter) if self.theme_row == 6 => self.check_theme(),
+            _ => {}
+        }
+        false
+    }
+
+    fn check_theme(&mut self) {
+        self.theme_status = crate::theme::Theme::from_name(&self.theme_name)
+            .check()
+            .join(" · ");
+    }
+
     fn dirty(&self) -> bool {
         self.doc.to_string() != self.original
             || self
@@ -917,6 +983,7 @@ impl Settings {
                 .flatten()
                 .any(|field| field.value != field.original)
             || self.herdr_bindings != herdr_bindings(&self.herdr_doc)
+            || self.theme_name != self.original_theme_name
     }
 
     fn update_herdr_plugin(&mut self) {
@@ -1016,6 +1083,9 @@ impl Settings {
         self.error = None;
         if self.tab == 4 {
             return self.handle_herdr_key(key);
+        }
+        if self.tab == 5 {
+            return self.handle_theme_key(key);
         }
         match (key.modifiers, key.code) {
             (KeyModifiers::CONTROL, KeyCode::Char('s')) => match self.save() {
@@ -1159,6 +1229,10 @@ impl Settings {
             bail!("Settings changed on disk. Reopen before saving.");
         }
         let mut doc = self.doc.clone();
+        if !doc.contains_key("global") {
+            doc["global"] = Item::Table(Table::new());
+        }
+        doc["global"]["theme"] = toml_edit::value(self.theme_name.as_str());
         let mut credential_docs: Vec<DocumentMut> =
             self.credentials.iter().map(|c| c.doc.clone()).collect();
         for field in self
@@ -1423,6 +1497,7 @@ impl Settings {
         }
         self.original = text;
         self.doc = doc;
+        self.original_theme_name = self.theme_name.clone();
         Ok(())
     }
 
@@ -1432,12 +1507,17 @@ impl Settings {
             return;
         }
         let herdr = self.tab == 4;
+        let theme_tab = self.tab == 5;
         let row_count = if herdr {
             self.herdr_row_count()
+        } else if theme_tab {
+            7
         } else {
             self.fields[self.tab].len()
         };
-        let hint = if area.width < 58 && self.editing {
+        let hint = if theme_tab {
+            "↑↓ choose · Enter select / generate / check · ^S save · Esc close"
+        } else if area.width < 58 && self.editing {
             "Edit · ^U clear · Enter done · ^S save"
         } else if area.width < 58 && !self.editing && !herdr {
             "↑↓ move · a add · x remove · Enter edit · ^S save"
@@ -1460,6 +1540,8 @@ impl Settings {
             .max(1);
         let label_width = if herdr {
             24
+        } else if theme_tab {
+            23
         } else {
             self.fields[self.tab]
                 .iter()
@@ -1475,6 +1557,8 @@ impl Settings {
                 .max()
                 .unwrap_or(12)
                 .min(30)
+        } else if theme_tab {
+            10
         } else {
             self.fields[self.tab]
                 .iter()
@@ -1483,7 +1567,7 @@ impl Settings {
                 .unwrap_or(12)
                 .min(36)
         };
-        let description_width = if herdr {
+        let description_width = if herdr || theme_tab {
             72
         } else {
             self.fields[self.tab]
@@ -1515,6 +1599,7 @@ impl Settings {
         frame.render_widget(Clear, rect);
         let block = Block::default()
             .borders(Borders::ALL)
+            .style(theme.text_plain)
             .border_type(BorderType::Double)
             .border_style(theme.border_focused)
             .title(Span::styled(
@@ -1527,10 +1612,10 @@ impl Settings {
             ));
         let inner = block.inner(rect);
         frame.render_widget(block, rect);
-        let tab_labels = if inner.width < 28 {
-            ["E", "C", "F", "N", "H"]
-        } else if inner.width < 42 {
-            ["Mail", "Cal", "Feed", "Notes", "Herdr"]
+        let tab_labels = if inner.width < 34 {
+            ["E", "C", "F", "N", "H", "T"]
+        } else if inner.width < 50 {
+            ["Mail", "Cal", "Feed", "Notes", "Herdr", "Theme"]
         } else {
             TABS
         };
@@ -1555,7 +1640,8 @@ impl Settings {
             Rect::new(inner.x, inner.y, inner.width, 1),
         );
         let h = inner.height.saturating_sub(6) as usize;
-        let top = self.row.saturating_sub(h.saturating_sub(1));
+        let active_row = if theme_tab { self.theme_row } else { self.row };
+        let top = active_row.saturating_sub(h.saturating_sub(1));
         let lines = if herdr {
             let mut rows: Vec<(String, String)> = self
                 .herdr_bindings
@@ -1587,14 +1673,52 @@ impl Settings {
                     );
                     Line::from(format!("{row:<width$}", width = inner.width as usize)).style(
                         if i == self.row {
-                            Style::default()
-                                .fg(Color::Black)
-                                .bg(theme.text_selected.fg.unwrap_or(Color::Yellow))
-                                .add_modifier(Modifier::BOLD)
+                            theme.selected_row_style()
                         } else {
                             Style::default()
                         },
                     )
+                })
+                .collect::<Vec<_>>()
+        } else if theme_tab {
+            (0..7)
+                .skip(top)
+                .take(h)
+                .map(|i| {
+                    let row_style = if i == self.theme_row {
+                        theme.selected_row_style()
+                    } else {
+                        Style::default()
+                    };
+                    let marker = if i == self.theme_row { "▌ " } else { "  " };
+                    let (label, value) = if i < crate::theme::PRESETS.len() {
+                        let name = crate::theme::PRESETS[i];
+                        let selected = self.theme_name == name;
+                        (
+                            format!("{marker}{name:<20}"),
+                            if selected { "●" } else { "" }.to_string(),
+                        )
+                    } else if i == 5 {
+                        (
+                            format!("{marker}Generate random theme"),
+                            if self.theme_name.starts_with("custom:") {
+                                "Current".into()
+                            } else {
+                                String::new()
+                            },
+                        )
+                    } else {
+                        (format!("{marker}Check readability"), String::new())
+                    };
+                    let mut spans = vec![
+                        Span::styled(label, row_style),
+                        Span::styled(value, row_style),
+                    ];
+                    if i < crate::theme::PRESETS.len() {
+                        let preview = crate::theme::Theme::from_name(crate::theme::PRESETS[i]);
+                        spans.push(Span::styled("  Aa  ", preview.widget_title_focused));
+                    }
+                    Line::from(spans)
                 })
                 .collect::<Vec<_>>()
         } else {
@@ -1605,10 +1729,7 @@ impl Settings {
                 .take(h)
                 .map(|(i, f)| {
                     let style = if i == self.row {
-                        Style::default()
-                            .fg(Color::Black)
-                            .bg(theme.text_selected.fg.unwrap_or(Color::Yellow))
-                            .add_modifier(Modifier::BOLD)
+                        theme.selected_row_style()
                     } else {
                         Style::default()
                     };
@@ -1654,8 +1775,29 @@ impl Settings {
         } else {
             &herdr_status
         };
+        let theme_desc = if self.theme_row < crate::theme::PRESETS.len() {
+            match self.theme_row {
+                0 => "Docket: bright orange, pink, cyan, and lime on the terminal background.",
+                1 => "Afterburn: hot orange, electric pink, cyan, and lime on ink-dark violet.",
+                2 => "Lagoon: coral, mint, violet, and gold on deep ocean teal.",
+                3 => "Paper: warm light background with readable ink and muted jewel colors.",
+                _ => "Arcade: vivid pink, cyan, lime, and amber on midnight blue.",
+            }
+        } else if self.theme_row == 5 {
+            if self.theme_status.starts_with("Readable:") {
+                &self.theme_status
+            } else {
+                "Generate a fresh, high-contrast palette. Save with Ctrl+S to apply it across Docket."
+            }
+        } else if self.theme_status.is_empty() {
+            "Check the selected palette for readable foreground/background contrast."
+        } else {
+            &self.theme_status
+        };
         let desc = self.error.as_deref().unwrap_or_else(|| {
-            if herdr {
+            if theme_tab {
+                theme_desc
+            } else if herdr {
                 herdr_desc
             } else {
                 self.fields[self.tab]

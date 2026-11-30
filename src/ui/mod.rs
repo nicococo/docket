@@ -1249,6 +1249,7 @@ pub(crate) fn zoom_rect_with_margins(area: Rect, m: ZoomMargin) -> Rect {
 /// every widget — used by tests + the `render_partial` fallback path.
 pub fn render(frame: &mut Frame, state: &RenderState) {
     let area = frame.area();
+    frame.render_widget(Block::default().style(state.theme.text_plain), area);
     // Bottom-of-screen "chrome row" — a single row that swaps between
     // the command bar, transient feedback, and the status bar. The row
     // is suppressed entirely (handed back to the widget grid) only when
@@ -1721,6 +1722,7 @@ fn render_zoom_overlay(frame: &mut Frame, state: &RenderState, main_area: Rect, 
     // [6] Focused-border frame block with zoom-exit title annotation.
     let block = Block::default()
         .borders(Borders::ALL)
+        .style(state.theme.text_plain)
         .border_type(BorderType::Rounded)
         .border_style(state.theme.border_focused)
         .title(Span::styled(" z · Esc to exit zoom ", state.theme.text_dim));

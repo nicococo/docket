@@ -1578,6 +1578,12 @@ impl Widget for FeedsWidget {
         Ok(())
     }
 
+    fn set_theme(&mut self, theme: Arc<Theme>) {
+        self.app_theme = theme.clone();
+        self.theme = (*theme).clone();
+        self.mark_dirty();
+    }
+
     fn keybindings(&self) -> Vec<(&'static str, &'static str)> {
         vec![
             ("↑ / ↓ / j / k", "select article"),

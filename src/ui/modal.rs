@@ -20,7 +20,6 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
     Frame,
@@ -91,17 +90,14 @@ pub fn render(frame: &mut Frame, parent: Rect, theme: &Theme, modal: ConfirmModa
         height: HEIGHT,
     };
     frame.render_widget(Clear, rect);
-    let title_bg = theme.text_selected.fg.unwrap_or(Color::Yellow);
     let block = Block::default()
         .borders(Borders::ALL)
+        .style(theme.text_plain)
         .border_type(BorderType::Rounded)
         .border_style(theme.border_focused)
         .title(Span::styled(
             modal.title.to_string(),
-            Style::default()
-                .fg(Color::Black)
-                .bg(title_bg)
-                .add_modifier(Modifier::BOLD),
+            theme.selected_row_style(),
         ));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);

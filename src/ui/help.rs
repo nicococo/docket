@@ -43,6 +43,7 @@ pub fn render(
 
     let block = Block::default()
         .borders(Borders::ALL)
+        .style(theme.text_plain)
         .border_type(BorderType::Rounded)
         .border_style(theme.border_focused)
         .title(Span::styled(" ? Help ", theme.text_focused));

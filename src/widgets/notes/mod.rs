@@ -1726,6 +1726,11 @@ impl Widget for NotesWidget {
         Ok(())
     }
 
+    fn set_theme(&mut self, theme: Arc<Theme>) {
+        self.app_theme = theme.clone();
+        self.theme = (*theme).clone();
+    }
+
     fn keybindings(&self) -> Vec<(&'static str, &'static str)> {
         vec![
             ("n / +", "new note"),
@@ -2550,17 +2555,13 @@ impl NotesWidget {
         };
         frame.render_widget(Clear, rect);
 
-        let title_bg = self.theme.text_selected.fg.unwrap_or(Color::Yellow);
         let block = Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(self.theme.border_focused)
             .title(Span::styled(
                 " Linked notes ",
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(title_bg)
-                    .add_modifier(Modifier::BOLD),
+                self.theme.selected_row_style(),
             ));
         let inner = block.inner(rect);
         frame.render_widget(block, rect);
@@ -3199,11 +3200,11 @@ fn render_cursor_line(
     };
     let cursor_style = match mode {
         Mode::Normal => Style::default()
-            .fg(Color::Black)
+            .fg(theme.foreground_on(theme.text_focused.fg.unwrap_or(Color::Cyan)))
             .bg(theme.text_focused.fg.unwrap_or(Color::Cyan))
             .add_modifier(Modifier::BOLD),
         Mode::Insert => Style::default()
-            .fg(Color::Black)
+            .fg(theme.foreground_on(theme.text_selected.fg.unwrap_or(Color::Yellow)))
             .bg(theme.text_selected.fg.unwrap_or(Color::Yellow))
             .add_modifier(Modifier::BOLD),
     };

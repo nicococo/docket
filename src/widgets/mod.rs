@@ -196,6 +196,8 @@ pub trait Widget: Send + Sync {
     /// paint the highlight inside their title.
     fn set_shortcut(&mut self, _shortcut: Option<char>) {}
 
+    fn set_theme(&mut self, _theme: std::sync::Arc<Theme>) {}
+
     /// Returns `true` while the widget is actively capturing text input —
     /// i.e., a navigation key like `Tab` or `Shift+<letter>` should be
     /// treated as a literal character rather than a focus gesture.

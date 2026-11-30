@@ -48,6 +48,8 @@ docket
 
 Press `?` for keys, `Tab` to switch panes, `z` to zoom, and `s` for settings. See [INSTRUCTIONS.md](INSTRUCTIONS.md) for source setup.
 
+Settings → Theme offers five colorful palettes, including light and dark backgrounds, a random palette generator, and a contrast/readability check.
+
 ## Set up sources with an agent
 
 Ask an agent to read the [setup guide](INSTRUCTIONS.md) and help configure the sources you want. For example:
@@ -90,6 +92,7 @@ Move Docket to another Herdr computer with one button: open Settings → Herdr a
 
 ## Changelog
 
+- **v0.5.3:** Add five built-in themes, random high-contrast palette generation, and a readability checker.
 - **v0.5.2:** Add one-button transfer of Docket setup, accounts, calendar file, and Markdown notes to another Herdr computer over SSH.
 - **v0.5.1:** Add an installable agent skill for finding Docket, setting up sources, and using notes, memory, and cached data.
 - **v0.5.0:** Add project-, role-, and agent-scoped Markdown memory, stored alongside notes and readable by people and agents.

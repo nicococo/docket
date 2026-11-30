@@ -95,7 +95,7 @@ pub struct App {
 
 impl App {
     pub fn new(config: Config) -> Self {
-        let theme = Arc::new(Theme::builtin_defaults());
+        let theme = Arc::new(Theme::from_name(&config.global.theme));
 
         // Cache root opened once and scoped per-widget at registration time.
         // If the home dir can't be resolved (exotic environment), fall back
@@ -761,6 +761,16 @@ fn apply_config_change(app: &mut App, path: &std::path::Path) {
         tracing::warn!(error = %err, "failed to re-parse config.toml for widget sections");
         toml::Value::Table(Default::default())
     });
+
+    if new_config.global.theme != app.config.global.theme {
+        let theme = Arc::new(Theme::from_name(&new_config.global.theme));
+        for id in app.manager.ids().to_vec() {
+            if let Some(widget) = app.manager.get_mut(&id) {
+                widget.set_theme(theme.clone());
+            }
+        }
+        app.theme = theme;
+    }
 
     for (kind, widget_id) in [
         ("calendar", "calendar"),

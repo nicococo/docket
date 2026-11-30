@@ -95,6 +95,15 @@ the `Cargo.toml` `version` field.
   registrations; every remaining credential file is user-written, so
   `credentials::load` is now the module's only entry point.
 
+## [0.5.3] — 2026-11-30
+
+### Added
+
+- **Five selectable color themes** in Settings → Theme, from terminal-native
+  Docket colors to vivid Afterburn, Lagoon, Paper, and Arcade palettes.
+  The random generator creates a contrast-aware palette, and the checker
+  flags low foreground/background contrast before applying it.
+
 ## [0.5.2] — 2026-11-30
 
 ### Added

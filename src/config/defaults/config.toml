@@ -2,6 +2,8 @@ version = 1
 
 [global]
 command_key = ":"
+# Built-in: docket, afterburn, lagoon, paper, arcade. Set in Settings → Theme.
+theme = "docket"
 refresh_all_on_focus = true
 log_level = "info"
 

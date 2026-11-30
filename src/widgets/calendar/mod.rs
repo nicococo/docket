@@ -2541,6 +2541,11 @@ impl Widget for CalendarWidget {
         Ok(())
     }
 
+    fn set_theme(&mut self, theme: Arc<Theme>) {
+        self.app_theme = theme.clone();
+        self.theme = (*theme).clone();
+    }
+
     /// Re-read config.toml and rebuild `self.provider` from it, then
     /// force the next tick's poll to re-fetch — see
     /// `Widget::take_calendar_refresh_request`. Deliberately narrower
