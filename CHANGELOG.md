@@ -95,6 +95,16 @@ the `Cargo.toml` `version` field.
   registrations; every remaining credential file is user-written, so
   `credentials::load` is now the module's only entry point.
 
+## [0.5.4] — 2026-11-30
+
+### Changed
+
+- **Arcade is now the default theme.** Paper inherits the terminal background
+  to avoid flicker from painting a light background across every pane.
+- **Notes theme.** Adds a dark background to the Notes pane only; other panes
+  continue using the terminal background. The readability checker also checks
+  the Notes background.
+
 ## [0.5.3] — 2026-11-30
 
 ### Added

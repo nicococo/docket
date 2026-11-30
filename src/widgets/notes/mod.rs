@@ -1429,6 +1429,9 @@ impl Widget for NotesWidget {
     fn render(&self, frame: &mut Frame, area: Rect, focused: bool) {
         *self.last_outer_area.lock().unwrap() = area;
         let st = self.state.lock().expect("notes state poisoned");
+        if let Some(bg) = self.theme.notes_background {
+            frame.render_widget(Block::default().style(Style::default().bg(bg)), area);
+        }
         let title_metadata = self.derive_title_metadata(&st);
         let block = apply_title_row(
             Block::default()

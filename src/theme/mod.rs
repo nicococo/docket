@@ -4,10 +4,11 @@
 
 use ratatui::style::{Color, Modifier, Style};
 
-pub const PRESETS: [&str; 5] = ["docket", "afterburn", "lagoon", "paper", "arcade"];
+pub const PRESETS: [&str; 6] = ["arcade", "docket", "afterburn", "lagoon", "paper", "notes"];
 
 #[derive(Debug, Clone)]
 pub struct Theme {
+    pub notes_background: Option<Color>,
     pub border_focused: Style,
     pub border_unfocused: Style,
     pub widget_title_focused: Style,
@@ -69,7 +70,7 @@ impl Theme {
                 rgb(33, 102, 119),
                 rgb(110, 67, 146),
                 rgb(126, 90, 15),
-                true,
+                false,
             ),
             "arcade" => Self::from_colors(
                 rgb(15, 13, 43),
@@ -80,6 +81,19 @@ impl Theme {
                 rgb(255, 184, 66),
                 true,
             ),
+            "notes" => {
+                let mut theme = Self::from_colors(
+                    rgb(16, 18, 28),
+                    rgb(239, 237, 255),
+                    rgb(255, 112, 74),
+                    rgb(255, 103, 182),
+                    rgb(89, 231, 255),
+                    rgb(190, 255, 116),
+                    false,
+                );
+                theme.notes_background = Some(rgb(31, 39, 55));
+                theme
+            }
             _ => Self::from_colors(
                 rgb(16, 18, 28),
                 rgb(239, 237, 255),
@@ -193,6 +207,14 @@ impl Theme {
                 ));
             }
         }
+        if let Some(notes_bg) = self.notes_background {
+            let ratio = contrast_ratio(self.text_plain.fg.unwrap_or(rgb(239, 237, 255)), notes_bg);
+            if ratio < 4.5 {
+                issues.push(format!(
+                    "notes background contrast is {ratio:.1}:1 (aim for 4.5:1)"
+                ));
+            }
+        }
         let selection_bg = self.text_selected.fg.unwrap_or(Color::Yellow);
         let selection_ratio = contrast_ratio(self.foreground_on(selection_bg), selection_bg);
         if selection_ratio < 4.5 {
@@ -228,6 +250,7 @@ impl Theme {
         };
         let faded = blend(fg, bg, 0.70);
         Self {
+            notes_background: None,
             border_focused: Style::default().fg(a1).add_modifier(Modifier::BOLD),
             border_unfocused: Style::default().fg(blend(a2, bg, 0.45)),
             widget_title_focused: Style::default()
@@ -254,7 +277,7 @@ impl Theme {
 
     /// High-contrast fallback palette shared by panes and app chrome.
     pub fn builtin_defaults() -> Self {
-        Self::from_name("docket")
+        Self::from_name("arcade")
     }
 
     /// Helper used by widget borders: picks `border_focused` when the cell

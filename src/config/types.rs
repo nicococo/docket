@@ -141,7 +141,7 @@ fn default_command_key() -> String {
 }
 
 fn default_theme() -> String {
-    "docket".into()
+    "arcade".into()
 }
 
 fn default_refresh_on_focus() -> bool {

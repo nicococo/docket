@@ -945,12 +945,12 @@ impl Settings {
                 self.row = 0;
             }
             (_, KeyCode::Up) => self.theme_row = self.theme_row.saturating_sub(1),
-            (_, KeyCode::Down) => self.theme_row = (self.theme_row + 1).min(6),
+            (_, KeyCode::Down) => self.theme_row = (self.theme_row + 1).min(7),
             (_, KeyCode::Enter) if self.theme_row < crate::theme::PRESETS.len() => {
                 self.theme_name = crate::theme::PRESETS[self.theme_row].into();
                 self.check_theme();
             }
-            (_, KeyCode::Enter) if self.theme_row == 5 => {
+            (_, KeyCode::Enter) if self.theme_row == 6 => {
                 for _ in 0..32 {
                     self.theme_name = crate::theme::Theme::random_name();
                     if crate::theme::Theme::from_name(&self.theme_name)
@@ -963,7 +963,7 @@ impl Settings {
                 }
                 self.check_theme();
             }
-            (_, KeyCode::Enter) if self.theme_row == 6 => self.check_theme(),
+            (_, KeyCode::Enter) if self.theme_row == 7 => self.check_theme(),
             _ => {}
         }
         false
@@ -1681,7 +1681,7 @@ impl Settings {
                 })
                 .collect::<Vec<_>>()
         } else if theme_tab {
-            (0..7)
+            (0..8)
                 .skip(top)
                 .take(h)
                 .map(|i| {
@@ -1698,7 +1698,7 @@ impl Settings {
                             format!("{marker}{name:<20}"),
                             if selected { "●" } else { "" }.to_string(),
                         )
-                    } else if i == 5 {
+                    } else if i == 6 {
                         (
                             format!("{marker}Generate random theme"),
                             if self.theme_name.starts_with("custom:") {
@@ -1777,13 +1777,14 @@ impl Settings {
         };
         let theme_desc = if self.theme_row < crate::theme::PRESETS.len() {
             match self.theme_row {
-                0 => "Docket: bright orange, pink, cyan, and lime on the terminal background.",
-                1 => "Afterburn: hot orange, electric pink, cyan, and lime on ink-dark violet.",
-                2 => "Lagoon: coral, mint, violet, and gold on deep ocean teal.",
-                3 => "Paper: warm light background with readable ink and muted jewel colors.",
-                _ => "Arcade: vivid pink, cyan, lime, and amber on midnight blue.",
+                0 => "Arcade: vivid pink, cyan, lime, and amber on midnight blue.",
+                1 => "Docket: bright orange, pink, cyan, and lime on the terminal background.",
+                2 => "Afterburn: hot orange, electric pink, cyan, and lime on ink-dark violet.",
+                3 => "Lagoon: coral, mint, violet, and gold on deep ocean teal.",
+                4 => "Paper: warm, readable ink colors on your terminal background.",
+                _ => "Notes: keep the terminal background everywhere; tint only the Notes pane.",
             }
-        } else if self.theme_row == 5 {
+        } else if self.theme_row == 6 {
             if self.theme_status.starts_with("Readable:") {
                 &self.theme_status
             } else {

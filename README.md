@@ -92,6 +92,7 @@ Move Docket to another Herdr computer with one button: open Settings → Herdr a
 
 ## Changelog
 
+- **v0.5.4:** Make Arcade the default, make Paper terminal-background friendly, and add a Notes-only background theme.
 - **v0.5.3:** Add five built-in themes, random high-contrast palette generation, and a readability checker.
 - **v0.5.2:** Add one-button transfer of Docket setup, accounts, calendar file, and Markdown notes to another Herdr computer over SSH.
 - **v0.5.1:** Add an installable agent skill for finding Docket, setting up sources, and using notes, memory, and cached data.
