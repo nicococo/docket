@@ -246,5 +246,5 @@ topic = "Optimising"
 url = "https://www.asianefficiency.com/podcasts/feed/"
 
 [notes]
-# Herdr agent kind used by the board task dispatch action (a).
+# Noninteractive board task worker (a): codex or claude.
 agent = "codex"

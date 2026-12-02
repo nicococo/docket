@@ -63,6 +63,9 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    #[cfg(feature = "widget-notes")]
+    #[command(hide = true)]
+    NotesWorker { job: PathBuf },
     /// Read and write shared Markdown notes from an agent or script.
     Agent {
         #[command(subcommand)]
@@ -184,6 +187,14 @@ fn main() -> Result<()> {
         }
     }
 
+    #[cfg(feature = "widget-notes")]
+    if let Some(Command::NotesWorker { job }) = &cli.command {
+        return tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?
+            .block_on(widgets::notes::dispatch::run_worker(job));
+    }
+
     init_tracing();
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -223,6 +234,8 @@ fn main() -> Result<()> {
 
         if let Some(command) = cli.command {
             return match command {
+                #[cfg(feature = "widget-notes")]
+                Command::NotesWorker { .. } => unreachable!("worker handled before normal startup"),
                 Command::Agent { .. } => run_agent_command(command, cli.config.as_deref()),
                 Command::Setup { command } => setup_cli::run(command, cli.config.as_deref()),
                 Command::Transfer { command } => transfer::run(command, cli.config.as_deref()),
