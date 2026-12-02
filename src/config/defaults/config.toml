@@ -244,3 +244,7 @@ url = "https://nesslabs.com/feed"
 name = "Asian Efficiency Podcast"
 topic = "Optimising"
 url = "https://www.asianefficiency.com/podcasts/feed/"
+
+[notes]
+# Herdr agent kind used by the board task dispatch action (a).
+agent = "codex"
