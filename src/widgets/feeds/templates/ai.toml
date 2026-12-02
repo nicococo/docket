@@ -26,51 +26,61 @@ default_commands = ["ai"]
 # commented-out blocks the user can uncomment to enable.
 
 [[feeds]]
-topic = "Research"
+name = "Research"
+topic = "AI"
 url = "https://www.marktechpost.com/feed"
 default = true
 
 [[feeds]]
-topic = "HF"
+name = "HF"
+topic = "AI"
 url = "https://huggingface.co/blog/feed.xml"
 default = true
 
 [[feeds]]
-topic = "Venture"
+name = "Venture"
+topic = "AI"
 url = "https://venturebeat.com/category/ai/feed/"
 default = true
 
 [[feeds]]
-topic = "News"
+name = "News"
+topic = "AI"
 url = "https://aiwire.net/feed/"
 default = true
 
 [[feeds]]
-topic = "Weekly"
+name = "Weekly"
+topic = "AI"
 url = "https://lastweekin.ai/feed/"
 default = true
 
 [[feeds]]
-topic = "Papers"
+name = "Papers"
+topic = "AI"
 url = "https://www.thegradient.pub/rss/"
 default = true
 
 [[feeds]]
-topic = "OpenAI"
+name = "OpenAI"
+topic = "AI"
 url = "https://openai.com/news/rss.xml"
 default = true
 
 [[feeds]]
-topic = "r/LocalLLaMA"
+name = "r/LocalLLaMA"
+topic = "AI"
 url = "https://www.reddit.com/r/LocalLLaMA/.rss"
 default = true
 
 [[feeds]]
-topic = "r/MLNews"
+name = "r/MLNews"
+topic = "AI"
 url = "https://www.reddit.com/r/machinelearningnews/.rss"
 default = true
 
 [[feeds]]
-topic = "Data Science"
+name = "Data Science"
+topic = "AI"
 url = "https://towardsdatascience.com/feed"
 default = true

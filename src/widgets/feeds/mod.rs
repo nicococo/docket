@@ -94,14 +94,42 @@ pub struct FeedsConfig {
     pub disabled_topics: Vec<String>,
 }
 
-/// One `[[feeds]]` entry from the per-instance TOML.
+/// One source in `[[feeds.feeds]]`. The legacy `category` field and
+/// topic-as-source-name shape are accepted when loading existing configs.
 #[derive(Debug, Clone, Deserialize)]
 pub struct FeedSpec {
-    /// Feed label, also used as the category when `category` is omitted.
-    pub topic: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub topic: Option<String>,
     #[serde(default)]
     pub category: Option<String>,
     pub url: String,
+}
+
+fn feed_definition(spec: &FeedSpec) -> FeedDefinition {
+    let legacy = spec.name.is_none();
+    let name = spec
+        .name
+        .as_deref()
+        .or_else(|| spec.topic.as_deref())
+        .unwrap_or_default();
+    let topic = if legacy {
+        spec.category
+            .as_deref()
+            .filter(|topic| !topic.trim().is_empty())
+            .unwrap_or("Other")
+    } else {
+        spec.topic
+            .as_deref()
+            .filter(|topic| !topic.trim().is_empty())
+            .unwrap_or("Other")
+    };
+    FeedDefinition {
+        topic: name.to_string(),
+        category: topic.to_string(),
+        url: spec.url.clone(),
+    }
 }
 
 fn default_poll_interval() -> u64 {
@@ -385,7 +413,7 @@ impl FeedsWidget {
                     .into_iter()
                     .filter(|f| f.default)
                     .map(|f| FeedDefinition {
-                        topic: f.topic.clone(),
+                        topic: f.name,
                         category: f.topic,
                         url: f.url,
                     })
@@ -393,20 +421,7 @@ impl FeedsWidget {
                 None => Vec::new(),
             }
         } else {
-            config
-                .feeds
-                .iter()
-                .map(|f| FeedDefinition {
-                    topic: f.topic.clone(),
-                    category: f
-                        .category
-                        .as_deref()
-                        .filter(|category| !category.trim().is_empty())
-                        .unwrap_or(&f.topic)
-                        .to_string(),
-                    url: f.url.clone(),
-                })
-                .collect()
+            config.feeds.iter().map(feed_definition).collect()
         };
         let poll_interval = Duration::from_secs(config.poll_interval_secs.max(60));
 

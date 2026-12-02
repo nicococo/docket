@@ -53,6 +53,7 @@ pub struct Template {
 /// One catalogue entry inside a [`Template`].
 #[derive(Debug, Clone, Deserialize)]
 pub struct TemplateFeed {
+    pub name: String,
     pub topic: String,
     pub url: String,
     /// Whether this is one of the feeds seeded into a fresh instance
@@ -145,15 +146,15 @@ mod tests {
     }
 
     #[test]
-    fn no_duplicate_topics_within_a_template() {
+    fn no_duplicate_source_names_within_a_template() {
         for t in all() {
             let mut seen = std::collections::HashSet::new();
             for feed in &t.feeds {
                 assert!(
-                    seen.insert(feed.topic.clone()),
-                    "template {}: duplicate topic {:?}",
+                    seen.insert(feed.name.clone()),
+                    "template {}: duplicate source {:?}",
                     t.id,
-                    feed.topic
+                    feed.name
                 );
             }
         }

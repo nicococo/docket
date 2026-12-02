@@ -81,166 +81,166 @@ shortcuts = ["A", "I"]
 # the always-available kind-level :feeds* commands.
 commands = ["ai"]
 
-# Feeds are grouped by category. The first selector chooses a topic;
+# Sources are grouped by topic. The first selector chooses a topic;
 # the second chooses a source inside that topic. `enabled_topics` controls
 # which topics appear and defaults to all configured topics.
 
 [[feeds.feeds]]
-topic = "Research"
-category = "AI"
+name = "Research"
+topic = "AI"
 url = "https://www.marktechpost.com/feed"
 
 [[feeds.feeds]]
-topic = "HF"
-category = "AI"
+name = "HF"
+topic = "AI"
 url = "https://huggingface.co/blog/feed.xml"
 
 [[feeds.feeds]]
-topic = "Venture"
-category = "AI"
+name = "Venture"
+topic = "AI"
 url = "https://venturebeat.com/category/ai/feed/"
 
 [[feeds.feeds]]
-topic = "Weekly"
-category = "AI"
+name = "Weekly"
+topic = "AI"
 url = "https://lastweekin.ai/feed/"
 
 [[feeds.feeds]]
-topic = "Papers"
-category = "AI"
+name = "Papers"
+topic = "AI"
 url = "https://www.thegradient.pub/rss/"
 
 [[feeds.feeds]]
-topic = "OpenAI"
-category = "AI"
+name = "OpenAI"
+topic = "AI"
 url = "https://openai.com/news/rss.xml"
 
 [[feeds.feeds]]
-topic = "r/LocalLLaMA"
-category = "AI"
+name = "r/LocalLLaMA"
+topic = "AI"
 url = "https://www.reddit.com/r/LocalLLaMA/.rss"
 
 [[feeds.feeds]]
-topic = "r/MLNews"
-category = "AI"
+name = "r/MLNews"
+topic = "AI"
 url = "https://www.reddit.com/r/machinelearningnews/.rss"
 
 [[feeds.feeds]]
-topic = "Data Science"
-category = "AI"
+name = "Data Science"
+topic = "AI"
 url = "https://towardsdatascience.com/feed"
 
 [[feeds.feeds]]
-topic = "arXiv"
-category = "AI"
+name = "arXiv"
+topic = "AI"
 url = "https://export.arxiv.org/api/query?search_query=cat:cs.AI&sortBy=submittedDate&sortOrder=descending&max_results=16"
 
 [[feeds.feeds]]
-topic = "CoinDesk"
-category = "Crypto"
+name = "CoinDesk"
+topic = "Crypto"
 url = "https://www.coindesk.com/arc/outboundfeeds/rss/"
 
 [[feeds.feeds]]
-topic = "Cointelegraph"
-category = "Crypto"
+name = "Cointelegraph"
+topic = "Crypto"
 url = "https://cointelegraph.com/rss"
 
 [[feeds.feeds]]
-topic = "BBC World"
-category = "World News"
+name = "BBC World"
+topic = "World News"
 url = "https://feeds.bbci.co.uk/news/world/rss.xml"
 
 [[feeds.feeds]]
-topic = "The Guardian World"
-category = "World News"
+name = "The Guardian World"
+topic = "World News"
 url = "https://www.theguardian.com/world/rss"
 
 [[feeds.feeds]]
-topic = "Pitchfork"
-category = "Music"
+name = "Pitchfork"
+topic = "Music"
 url = "https://pitchfork.com/rss/news/"
 
 [[feeds.feeds]]
-topic = "Stereogum"
-category = "Music"
+name = "Stereogum"
+topic = "Music"
 url = "https://www.stereogum.com/feed/"
 
 [[feeds.feeds]]
-topic = "Bloomberg Markets"
-category = "Markets"
+name = "Bloomberg Markets"
+topic = "Markets"
 url = "https://feeds.bloomberg.com/markets/news.rss"
 
 [[feeds.feeds]]
-topic = "CNBC"
-category = "Markets"
+name = "CNBC"
+topic = "Markets"
 url = "https://www.cnbc.com/id/100003114/device/rss/rss.html"
 
 [[feeds.feeds]]
-topic = "Mixmag"
-category = "Electronic"
+name = "Mixmag"
+topic = "Electronic"
 url = "https://mixmag.net/rss.xml"
 
 [[feeds.feeds]]
-topic = "Synthtopia"
-category = "Electronic"
+name = "Synthtopia"
+topic = "Electronic"
 url = "https://www.synthtopia.com/feed/"
 
 [[feeds.feeds]]
-topic = "Gearnews"
-category = "Electronic"
+name = "Gearnews"
+topic = "Electronic"
 url = "https://www.gearnews.com/feed/"
 
 [[feeds.feeds]]
-topic = "Hacker News"
-category = "Hacker"
+name = "Hacker News"
+topic = "Hacker"
 url = "https://news.ycombinator.com/rss"
 
 [[feeds.feeds]]
-topic = "Krebs on Security"
-category = "Hacker"
+name = "Krebs on Security"
+topic = "Hacker"
 url = "https://krebsonsecurity.com/feed/"
 
 [[feeds.feeds]]
-topic = "Ars Technica Security"
-category = "Hacker"
+name = "Ars Technica Security"
+topic = "Hacker"
 url = "https://arstechnica.com/security/feed/"
 
 [[feeds.feeds]]
-topic = "ScienceDaily: Parenting"
-category = "Family"
+name = "ScienceDaily: Parenting"
+topic = "Family"
 url = "https://www.sciencedaily.com/rss/mind_brain/parenting.xml"
 
 [[feeds.feeds]]
-topic = "Guardian: Parents"
-category = "Family"
+name = "Guardian: Parents"
+topic = "Family"
 url = "https://www.theguardian.com/lifeandstyle/parents-and-parenting/rss"
 
 [[feeds.feeds]]
-topic = "ScienceDaily: Child Development"
-category = "Family"
+name = "ScienceDaily: Child Development"
+topic = "Family"
 url = "https://www.sciencedaily.com/rss/mind_brain/child_development.xml"
 
 [[feeds.feeds]]
-topic = "Aeon"
-category = "Ideas"
+name = "Aeon"
+topic = "Ideas"
 url = "https://aeon.co/feed.rss"
 
 [[feeds.feeds]]
-topic = "Farnam Street"
-category = "Ideas"
+name = "Farnam Street"
+topic = "Ideas"
 url = "https://fs.blog/feed/"
 
 [[feeds.feeds]]
-topic = "Noema"
-category = "Ideas"
+name = "Noema"
+topic = "Ideas"
 url = "https://www.noemamag.com/?feed=noemarss"
 
 [[feeds.feeds]]
-topic = "Ness Labs"
-category = "Optimising"
+name = "Ness Labs"
+topic = "Optimising"
 url = "https://nesslabs.com/feed"
 
 [[feeds.feeds]]
-topic = "Asian Efficiency Podcast"
-category = "Optimising"
+name = "Asian Efficiency Podcast"
+topic = "Optimising"
 url = "https://www.asianefficiency.com/podcasts/feed/"

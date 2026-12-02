@@ -31,16 +31,19 @@ default_commands = ["mw"]
 # Add new slugs here if MarketWatch restores topical feeds.
 
 [[feeds]]
-topic = "Top Stories"
+name = "Top Stories"
+topic = "Markets"
 url = "https://feeds.content.dowjones.io/public/rss/mw_topstories"
 default = true
 
 [[feeds]]
-topic = "Real-Time"
+name = "Real-Time"
+topic = "Markets"
 url = "https://feeds.content.dowjones.io/public/rss/mw_realtimeheadlines"
 default = true
 
 [[feeds]]
-topic = "Bulletins"
+name = "Bulletins"
+topic = "Markets"
 url = "https://feeds.content.dowjones.io/public/rss/mw_bulletins"
 default = true

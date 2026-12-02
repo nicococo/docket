@@ -9,7 +9,7 @@ Start docket and press `s` for settings. `Tab` switches settings pages; arrows s
 - **Email:** Gmail uses IMAP at `imap.gmail.com:993` with TLS and a Google app password. Other IMAP providers need their server, username, and app password.
 - **Google Calendar:** add the calendar’s private **Secret address in iCal format** as an ICS source. It is read-only. Keep the URL private. [Google instructions](https://support.google.com/calendar/answer/37648).
 - **CalDAV:** use the server URL, account name, and an app password. Local `calendar.ics` is available by default.
-- **Feeds:** add RSS or Atom URLs in Feeds settings and assign each source to a topic. Sources in a topic are combined into one stream; a second row lets you narrow to one source. Use `t` or ←/→ to cycle topics and `a`/`s` to cycle sources. Settings → Feeds has a topic picker; all topics start selected. For agent setup, `docket setup feed add NAME URL --topic AI` groups a source under AI; omit `--topic` to use its name as its own topic.
+- **Feeds:** add RSS or Atom URLs in Feeds settings and assign each source to a topic. Sources in a topic are combined into one stream; a second row lets you narrow to one source. Use `t` or ←/→ to cycle topics and `a`/`s` to cycle sources. Settings → Feeds has a topic picker; all topics start selected. Plugin updates leave feed settings untouched. Choose **Reset starter feeds** in Settings → Feeds to restore the bundled list. For agent setup, `docket setup feed add NAME URL --topic AI` groups a source under AI; without `--topic` it goes under Other.
 
 ## Set up with an agent
 

@@ -15,6 +15,9 @@ the `Cargo.toml` `version` field.
   adds a source to a topic.
 - **More starter feeds.** Add sources for electronic music, security, family,
   and ideas topics, and make all configured topics selectable in Settings.
+- **Clear feed config semantics.** Sources use `name` and `topic`; older
+  `topic`/`category` configs still load and migrate on save. Unclassified
+  legacy sources go into `Other`.
 
 ## [0.5.5] - 2026-12-02
 

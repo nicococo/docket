@@ -30,46 +30,55 @@ default_commands = ["wsj"]
 # host is being slowly deprecated.
 
 [[feeds]]
-topic = "World"
+name = "World"
+topic = "World News"
 url = "https://feeds.content.dowjones.io/public/rss/RSSWorldNews"
 default = true
 
 [[feeds]]
-topic = "US"
+name = "US"
+topic = "World News"
 url = "https://feeds.content.dowjones.io/public/rss/RSSUSNews"
 default = true
 
 [[feeds]]
-topic = "Business"
+name = "Business"
+topic = "Markets"
 url = "https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness"
 default = true
 
 [[feeds]]
+name = "Markets"
 topic = "Markets"
 url = "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain"
 default = true
 
 [[feeds]]
-topic = "Tech"
+name = "Tech"
+topic = "Technology"
 url = "https://feeds.content.dowjones.io/public/rss/RSSWSJD"
 default = true
 
 [[feeds]]
-topic = "Opinion"
+name = "Opinion"
+topic = "Ideas"
 url = "https://feeds.content.dowjones.io/public/rss/RSSOpinion"
 default = false
 
 [[feeds]]
-topic = "Politics"
+name = "Politics"
+topic = "World News"
 url = "https://feeds.content.dowjones.io/public/rss/socialpoliticsfeed"
 default = false
 
 [[feeds]]
-topic = "Economy"
+name = "Economy"
+topic = "Markets"
 url = "https://feeds.content.dowjones.io/public/rss/socialeconomyfeed"
 default = false
 
 [[feeds]]
-topic = "Life"
+name = "Life"
+topic = "Family"
 url = "https://feeds.content.dowjones.io/public/rss/RSSLifestyle"
 default = false

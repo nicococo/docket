@@ -200,7 +200,8 @@ fn build_widget_for_expand_tests() -> FeedsWidget {
 
     let cfg = FeedsConfig {
         feeds: vec![FeedSpec {
-            topic: "Test".to_string(),
+            name: Some("Test".to_string()),
+            topic: Some("Other".to_string()),
             category: None,
             url: "https://example.com/feed".to_string(),
         }],

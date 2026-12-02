@@ -31,7 +31,7 @@ pub enum Command {
 
 #[derive(Debug, Subcommand)]
 pub enum FeedCommand {
-    /// Add a source; --topic groups it with other feeds (defaults to NAME).
+    /// Add a source; --topic groups it with other sources (defaults to Other).
     Add {
         name: String,
         url: String,
@@ -114,26 +114,46 @@ pub fn run(command: Command, config: Option<&Path>) -> Result<()> {
                     bail!("topic must be 1–64 characters");
                 }
                 let feeds = array_table(&mut doc, "feeds", "feeds");
-                if feeds
-                    .iter()
-                    .any(|t| t.get("topic").and_then(Item::as_str) == Some(&name))
-                {
+                if feeds.iter().any(|t| {
+                    t.get("name")
+                        .or_else(|| t.get("topic"))
+                        .and_then(Item::as_str)
+                        == Some(&name)
+                }) {
                     bail!("feed already exists: {name}");
                 }
                 let mut t = Table::new();
-                t["topic"] = value(name.clone());
-                if let Some(topic) = topic {
-                    t["category"] = value(topic);
-                }
+                let topic = topic.unwrap_or_else(|| "Other".into());
+                t["name"] = value(name.clone());
+                t["topic"] = value(topic.clone());
                 t["url"] = value(url);
                 feeds.push(t);
+                if let Some(topics) = doc
+                    .get_mut("feeds")
+                    .and_then(Item::as_table_mut)
+                    .and_then(|feeds| feeds.get_mut("enabled_topics"))
+                    .and_then(Item::as_array_mut)
+                {
+                    if !topics.iter().any(|entry| {
+                        entry
+                            .as_str()
+                            .is_some_and(|entry| entry.eq_ignore_ascii_case(&topic))
+                    }) {
+                        topics.push(topic.as_str());
+                    }
+                }
                 format!("Added feed {name}")
             }
             FeedCommand::Remove { name } => {
                 let feeds = array_table(&mut doc, "feeds", "feeds");
                 remove_one(
                     feeds,
-                    |t| t.get("topic").and_then(Item::as_str) == Some(&name),
+                    |t| {
+                        t.get("name")
+                            .or_else(|| t.get("topic"))
+                            .and_then(Item::as_str)
+                            == Some(&name)
+                    },
                     "feed",
                     &name,
                 )?;

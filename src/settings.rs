@@ -54,6 +54,8 @@ pub struct Settings {
     row: usize,
     editing: bool,
     multi_select_cursor: usize,
+    feed_reset_confirm: bool,
+    feed_reset_status: String,
     saved: bool,
     error: Option<String>,
     herdr_path: PathBuf,
@@ -103,8 +105,10 @@ impl Settings {
             } else {
                 doc.get(section).and_then(|v| v.get(key))
             };
-            let value = item
-                .map(|v| {
+            let value = if section == "feeds" && array.is_some_and(|(name, _)| name == "feeds") {
+                feed_config_value(&doc, array.unwrap().1, key).unwrap_or_else(|| fallback.into())
+            } else {
+                item.map(|v| {
                     if list {
                         v.as_array()
                             .map(|a| {
@@ -122,7 +126,8 @@ impl Settings {
                         v.as_str().unwrap_or(fallback).to_owned()
                     }
                 })
-                .unwrap_or_else(|| fallback.into());
+                .unwrap_or_else(|| fallback.into())
+            };
             fields[tab].push(Field {
                 section,
                 array,
@@ -325,9 +330,9 @@ impl Settings {
                     2,
                     "feeds",
                     Some(("feeds", i)),
-                    "topic",
-                    format!("Feed {} label", i + 1),
-                    "Feed label used if the publisher has no source name.",
+                    "name",
+                    format!("Feed {} name", i + 1),
+                    "Name shown in the feed-source selector.",
                     "",
                     false,
                     false,
@@ -336,9 +341,9 @@ impl Settings {
                     2,
                     "feeds",
                     Some(("feeds", i)),
-                    "category",
+                    "topic",
                     format!("Feed {} topic", i + 1),
-                    "Group this source under a built-in topic or create your own.",
+                    "Group related sources together, e.g. AI or Markets.",
                     "",
                     false,
                     false,
@@ -617,6 +622,8 @@ impl Settings {
             row: 0,
             editing: false,
             multi_select_cursor: 0,
+            feed_reset_confirm: false,
+            feed_reset_status: String::new(),
             saved: false,
             error: None,
             herdr_path,
@@ -649,9 +656,11 @@ impl Settings {
                         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '_')),
                 );
             } else if !self.topic_selector_active() {
-                self.fields[self.tab][self.row]
-                    .value
-                    .extend(text.chars().filter(|c| !c.is_control()));
+                if let Some(index) = self.field_index(self.row) {
+                    self.fields[self.tab][index]
+                        .value
+                        .extend(text.chars().filter(|c| !c.is_control()));
+                }
             }
         }
     }
@@ -659,9 +668,28 @@ impl Settings {
     fn topic_selector_active(&self) -> bool {
         self.tab == 2
             && self.editing
-            && self.fields[2]
-                .get(self.row)
+            && self
+                .field_index(self.row)
+                .and_then(|index| self.fields[2].get(index))
                 .is_some_and(|field| field.key == "enabled_topics")
+    }
+
+    fn field_index(&self, row: usize) -> Option<usize> {
+        if self.tab == 2 {
+            if row == 2 {
+                None
+            } else if row > 2 {
+                Some(row - 1)
+            } else {
+                Some(row)
+            }
+        } else {
+            Some(row)
+        }
+    }
+
+    fn feeds_reset_row(&self) -> bool {
+        self.tab == 2 && self.row == 2
     }
 
     fn topic_choices(&self) -> Vec<String> {
@@ -680,12 +708,7 @@ impl Settings {
                     .map(|field| field.value.as_str())
                     .unwrap_or("")
             };
-            let topic = value("category").trim();
-            let topic = if topic.is_empty() {
-                value("topic").trim()
-            } else {
-                topic
-            };
+            let topic = value("topic").trim();
             if !topic.is_empty()
                 && !topics
                     .iter()
@@ -702,7 +725,10 @@ impl Settings {
         let Some(choice) = choices.get(self.multi_select_cursor).cloned() else {
             return;
         };
-        let field = &mut self.fields[2][self.row];
+        let Some(field_index) = self.field_index(self.row) else {
+            return;
+        };
+        let field = &mut self.fields[2][field_index];
         let mut selected: Vec<String> = field
             .value
             .split(',')
@@ -725,7 +751,10 @@ impl Settings {
         if !self.editing {
             return "Enter to choose topics. New configs show every topic by default.".into();
         }
-        let selected: Vec<String> = self.fields[2][self.row]
+        let Some(field_index) = self.field_index(self.row) else {
+            return String::new();
+        };
+        let selected: Vec<String> = self.fields[2][field_index]
             .value
             .split(',')
             .map(str::trim)
@@ -817,20 +846,20 @@ impl Settings {
         };
         let index = feeds.len();
         let mut table = Table::new();
-        table["topic"] = toml_edit::value("");
-        table["category"] = toml_edit::value("");
+        table["name"] = toml_edit::value("");
+        table["topic"] = toml_edit::value("Other");
         table["url"] = toml_edit::value("");
         feeds.push(table);
         for (key, label, description) in [
             (
-                "topic",
+                "name",
                 format!("Feed {} label", index + 1),
-                "Fallback name when the publisher has no source title.",
+                "Name shown in the feed-source selector.",
             ),
             (
-                "category",
+                "topic",
                 format!("Feed {} topic", index + 1),
-                "Group this source under a built-in topic or create your own.",
+                "Group related sources together, e.g. AI or Markets.",
             ),
             (
                 "url",
@@ -844,15 +873,117 @@ impl Settings {
                 key,
                 label,
                 description,
-                value: String::new(),
-                original: String::new(),
+                value: if key == "topic" { "Other" } else { "" }.into(),
+                original: if key == "topic" { "Other" } else { "" }.into(),
                 integer: false,
                 list: false,
                 credential: None,
                 secret: false,
             });
         }
-        self.row = self.fields[2].len() - 3;
+        if let Some(topics) = self.fields[2]
+            .iter_mut()
+            .find(|field| field.key == "enabled_topics")
+        {
+            let mut selected: Vec<String> = topics
+                .value
+                .split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+                .collect();
+            if !selected
+                .iter()
+                .any(|value| value.eq_ignore_ascii_case("Other"))
+            {
+                selected.push("Other".into());
+                topics.value = selected.join(", ");
+            }
+        }
+        self.row = self.fields[2].len() - 2;
+    }
+
+    fn reset_starter_feeds(&mut self) {
+        let defaults: DocumentMut = crate::config::DEFAULT_CONFIG_TOML
+            .parse()
+            .expect("bundled config is valid TOML");
+        let Some(default_feeds) = defaults
+            .get("feeds")
+            .and_then(|feeds| feeds.get("feeds"))
+            .cloned()
+        else {
+            self.error = Some("Bundled starter feeds are unavailable".into());
+            return;
+        };
+        let Some(default_topics) = defaults
+            .get("feeds")
+            .and_then(|feeds| feeds.get("enabled_topics"))
+            .cloned()
+        else {
+            self.error = Some("Bundled starter topics are unavailable".into());
+            return;
+        };
+        if !self.doc.contains_key("feeds") {
+            self.doc["feeds"] = Item::Table(Table::new());
+        }
+        self.doc["feeds"]["feeds"] = default_feeds.clone();
+        self.doc["feeds"]["enabled_topics"] = default_topics.clone();
+        if let Some(feeds) = self.doc["feeds"].as_table_mut() {
+            feeds.remove("disabled_topics");
+        }
+
+        let topics = feed_topic_choices(&defaults);
+        let mut fields: Vec<Field> = self.fields[2].iter().take(2).cloned().collect();
+        if let Some(field) = fields
+            .iter_mut()
+            .find(|field| field.key == "enabled_topics")
+        {
+            field.value = topics.join(", ");
+        }
+        if let Some(feeds) = default_feeds.as_array_of_tables() {
+            for (index, feed) in feeds.iter().enumerate() {
+                for (key, label, description) in [
+                    (
+                        "name",
+                        format!("Feed {} name", index + 1),
+                        "Name shown in the feed-source selector.",
+                    ),
+                    (
+                        "topic",
+                        format!("Feed {} topic", index + 1),
+                        "Group related sources together, e.g. AI or Markets.",
+                    ),
+                    (
+                        "url",
+                        format!("Feed {} URL", index + 1),
+                        "RSS/Atom address for this source.",
+                    ),
+                ] {
+                    let value = feed
+                        .get(key)
+                        .and_then(Item::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    fields.push(Field {
+                        section: "feeds",
+                        array: Some(("feeds", index)),
+                        key,
+                        label,
+                        description,
+                        value: value.clone(),
+                        original: value,
+                        integer: false,
+                        list: false,
+                        credential: None,
+                        secret: false,
+                    });
+                }
+            }
+        }
+        self.fields[2] = fields;
+        self.feed_reset_confirm = false;
+        self.feed_reset_status = "Starter feeds restored in memory; Ctrl+S saves the reset.".into();
+        self.row = 2;
     }
 
     fn add_email_account(&mut self) {
@@ -1067,7 +1198,8 @@ impl Settings {
         } else {
             self.fields[tab].retain(|f| f.array != Some((key, index)));
         }
-        self.row = self.row.min(self.fields[tab].len().saturating_sub(1));
+        let last = self.fields[tab].len().saturating_sub(1) + usize::from(tab == 2);
+        self.row = self.row.min(last);
     }
 
     fn herdr_row_count(&self) -> usize {
@@ -1244,12 +1376,24 @@ impl Settings {
                 Err(e) => self.error = Some(format!("{e:#}")),
             },
             (_, KeyCode::Esc) if self.editing => self.editing = false,
+            (_, KeyCode::Esc) if self.feeds_reset_row() && self.feed_reset_confirm => {
+                self.feed_reset_confirm = false;
+            }
             (_, KeyCode::Esc) => return true,
+            (_, KeyCode::Enter) if self.feeds_reset_row() => {
+                if self.feed_reset_confirm {
+                    self.reset_starter_feeds();
+                } else {
+                    self.feed_reset_confirm = true;
+                    self.feed_reset_status.clear();
+                }
+            }
             (_, KeyCode::Enter) if self.topic_selector_active() => self.editing = false,
             (_, KeyCode::Enter)
                 if self.tab == 2
-                    && self.fields[2]
-                        .get(self.row)
+                    && self
+                        .field_index(self.row)
+                        .and_then(|index| self.fields[2].get(index))
                         .is_some_and(|field| field.key == "enabled_topics") =>
             {
                 self.multi_select_cursor = 0;
@@ -1266,39 +1410,59 @@ impl Settings {
             (_, KeyCode::Char(' ')) if self.topic_selector_active() => self.toggle_selected_topic(),
             (_, KeyCode::Enter) => self.editing = !self.editing,
             (_, KeyCode::Tab) if !self.editing => {
+                self.feed_reset_confirm = false;
                 self.tab = (self.tab + 1) % TABS.len();
                 self.row = 0;
             }
             (_, KeyCode::BackTab) if !self.editing => {
+                self.feed_reset_confirm = false;
                 self.tab = (self.tab + TABS.len() - 1) % TABS.len();
                 self.row = 0;
             }
             (_, KeyCode::Char('a' | 'n')) if !self.editing && self.tab == 0 => {
                 self.add_email_account()
             }
-            (_, KeyCode::Char('a' | 'n')) if !self.editing && self.tab == 2 => self.add_feed(),
+            (_, KeyCode::Char('a' | 'n'))
+                if !self.editing && self.tab == 2 && !self.feeds_reset_row() =>
+            {
+                self.add_feed()
+            }
             (_, KeyCode::Char('a' | 'n')) if !self.editing && self.tab == 1 => {
                 self.add_calendar_source()
             }
-            (_, KeyCode::Char('x')) if !self.editing && self.tab < 3 => self.remove_last_source(),
-            (_, KeyCode::Up) if !self.editing => self.row = self.row.saturating_sub(1),
+            (_, KeyCode::Char('x')) if !self.editing && self.tab < 3 && !self.feeds_reset_row() => {
+                self.remove_last_source()
+            }
+            (_, KeyCode::Up) if !self.editing => {
+                self.feed_reset_confirm = false;
+                self.row = self.row.saturating_sub(1);
+            }
             (_, KeyCode::Down) if !self.editing => {
-                self.row = (self.row + 1).min(self.fields[self.tab].len().saturating_sub(1))
+                self.feed_reset_confirm = false;
+                let last =
+                    self.fields[self.tab].len().saturating_sub(1) + usize::from(self.tab == 2);
+                self.row = (self.row + 1).min(last)
             }
             (KeyModifiers::CONTROL, KeyCode::Char('u'))
                 if self.editing && !self.topic_selector_active() =>
             {
-                self.fields[self.tab][self.row].value.clear();
+                if let Some(index) = self.field_index(self.row) {
+                    self.fields[self.tab][index].value.clear();
+                }
             }
             (_, KeyCode::Backspace) if self.editing && !self.topic_selector_active() => {
-                self.fields[self.tab][self.row].value.pop();
+                if let Some(index) = self.field_index(self.row) {
+                    self.fields[self.tab][index].value.pop();
+                }
             }
             (m, KeyCode::Char(c))
                 if self.editing
                     && !self.topic_selector_active()
                     && (m.is_empty() || m == KeyModifiers::SHIFT) =>
             {
-                self.fields[self.tab][self.row].value.push(c)
+                if let Some(index) = self.field_index(self.row) {
+                    self.fields[self.tab][index].value.push(c)
+                }
             }
             _ => {}
         }
@@ -1402,6 +1566,7 @@ impl Settings {
             bail!("Settings changed on disk. Reopen before saving.");
         }
         let mut doc = self.doc.clone();
+        normalize_feed_schema(&mut doc);
         if !doc.contains_key("global") {
             doc["global"] = Item::Table(Table::new());
         }
@@ -1499,7 +1664,7 @@ impl Settings {
             .and_then(Item::as_array_of_tables)
         {
             for feed in feeds {
-                if ["topic", "url"].iter().any(|key| {
+                if ["name", "url"].iter().any(|key| {
                     feed.get(key)
                         .and_then(Item::as_str)
                         .unwrap_or("")
@@ -1693,6 +1858,8 @@ impl Settings {
             self.herdr_row_count()
         } else if theme_tab {
             7
+        } else if self.tab == 2 {
+            self.fields[2].len() + 1
         } else {
             self.fields[self.tab].len()
         };
@@ -1700,6 +1867,10 @@ impl Settings {
             "↑↓ choose · Enter select / generate / check · ^S save · Esc close"
         } else if self.topic_selector_active() {
             "←/→ choose · Space toggle · Enter done · ^S save"
+        } else if self.feeds_reset_row() && self.feed_reset_confirm {
+            "Enter confirm reset · Esc cancel · ^S save"
+        } else if self.feeds_reset_row() {
+            "Enter reset starter feeds · ^S save · Esc close"
         } else if area.width < 58 && self.editing {
             "Edit · ^U clear · Enter done · ^S save"
         } else if area.width < 58 && !self.editing && !herdr {
@@ -1905,13 +2076,12 @@ impl Settings {
                 })
                 .collect::<Vec<_>>()
         } else {
-            self.fields[self.tab]
+            let mut rows: Vec<Line> = self.fields[self.tab]
                 .iter()
                 .enumerate()
-                .skip(top)
-                .take(h)
                 .map(|(i, f)| {
-                    let style = if i == self.row {
+                    let row_index = if self.tab == 2 && i >= 2 { i + 1 } else { i };
+                    let style = if row_index == self.row {
                         theme.selected_row_style()
                     } else {
                         Style::default()
@@ -1934,14 +2104,43 @@ impl Settings {
                     };
                     let row = format!(
                         "{} {:<width$} {}",
-                        if i == self.row { "▌" } else { " " },
+                        if row_index == self.row { "▌" } else { " " },
                         f.label,
                         value,
                         width = label_width,
                     );
                     Line::from(format!("{row:<width$}", width = inner.width as usize)).style(style)
                 })
-                .collect::<Vec<_>>()
+                .collect();
+            if self.tab == 2 {
+                let i = 2;
+                let selected = i == self.row;
+                let value = if self.feed_reset_confirm {
+                    "Enter again to confirm".to_owned()
+                } else if !self.feed_reset_status.is_empty() {
+                    "Ready to save".to_owned()
+                } else {
+                    "Restore bundled sources".to_owned()
+                };
+                let row = format!(
+                    "{} {:<width$} {}",
+                    if selected { "▌" } else { " " },
+                    "Reset starter feeds",
+                    value,
+                    width = label_width,
+                );
+                rows.insert(
+                    i,
+                    Line::from(format!("{row:<width$}", width = inner.width as usize)).style(
+                        if selected {
+                            theme.selected_row_style()
+                        } else {
+                            Style::default()
+                        },
+                    ),
+                );
+            }
+            rows.into_iter().skip(top).take(h).collect()
         };
         frame.render_widget(
             Paragraph::new(lines),
@@ -1964,7 +2163,7 @@ impl Settings {
                 &herdr_status
             }
         } else if herdr_status.is_empty() {
-            "Update the installed plugin in the background; reopen after it finishes."
+            "Update plugin files in the background. Your settings and feeds stay intact; reset feeds separately on the Feeds page."
         } else {
             &herdr_status
         };
@@ -1994,15 +2193,24 @@ impl Settings {
             theme_desc.to_owned()
         } else if herdr {
             herdr_desc.to_owned()
+        } else if self.feeds_reset_row() {
+            if self.feed_reset_confirm {
+                "This replaces the current source list with bundled feeds. Enter confirms; Esc cancels. Changes remain unsaved until Ctrl+S.".to_owned()
+            } else if !self.feed_reset_status.is_empty() {
+                self.feed_reset_status.clone()
+            } else {
+                "Plugin updates preserve your current feeds. Reset explicitly to restore the bundled source list; Ctrl+S saves it.".to_owned()
+            }
         } else if self.tab == 2
-            && self.fields[2]
-                .get(self.row)
+            && self
+                .field_index(self.row)
+                .and_then(|index| self.fields[2].get(index))
                 .is_some_and(|field| field.key == "enabled_topics")
         {
             self.topic_selector_description()
         } else {
-            self.fields[self.tab]
-                .get(self.row)
+            self.field_index(self.row)
+                .and_then(|index| self.fields[self.tab].get(index))
                 .map(|f| f.description.to_owned())
                 .unwrap_or_default()
         };
@@ -2029,6 +2237,72 @@ impl Settings {
     }
 }
 
+fn feed_config_value(doc: &DocumentMut, index: usize, key: &str) -> Option<String> {
+    let feed = doc
+        .get("feeds")?
+        .get("feeds")?
+        .as_array_of_tables()?
+        .get(index)?;
+    let has_name = feed.get("name").and_then(Item::as_str).is_some();
+    let value = match key {
+        "name" => feed
+            .get("name")
+            .and_then(Item::as_str)
+            .or_else(|| feed.get("topic").and_then(Item::as_str)),
+        "topic" if has_name => feed
+            .get("topic")
+            .and_then(Item::as_str)
+            .or_else(|| feed.get("category").and_then(Item::as_str)),
+        "topic" => feed
+            .get("category")
+            .and_then(Item::as_str)
+            .or(Some("Other")),
+        _ => feed.get(key).and_then(Item::as_str),
+    };
+    value.map(str::to_owned)
+}
+
+fn normalize_feed_schema(doc: &mut DocumentMut) {
+    let Some(feeds) = doc
+        .get_mut("feeds")
+        .and_then(Item::as_table_mut)
+        .and_then(|table| table.get_mut("feeds"))
+        .and_then(Item::as_array_of_tables_mut)
+    else {
+        return;
+    };
+    for feed in feeds.iter_mut() {
+        if feed.get("name").and_then(Item::as_str).is_none() {
+            let old_name = feed
+                .get("topic")
+                .and_then(Item::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let old_topic = feed
+                .get("category")
+                .and_then(Item::as_str)
+                .filter(|topic| !topic.trim().is_empty())
+                .unwrap_or("Other")
+                .to_owned();
+            feed["name"] = toml_edit::value(old_name);
+            feed["topic"] = toml_edit::value(old_topic);
+        } else if feed
+            .get("topic")
+            .and_then(Item::as_str)
+            .is_none_or(|topic| topic.trim().is_empty())
+        {
+            let old_topic = feed
+                .get("category")
+                .and_then(Item::as_str)
+                .filter(|topic| !topic.trim().is_empty())
+                .unwrap_or("Other")
+                .to_owned();
+            feed["topic"] = toml_edit::value(old_topic);
+        }
+        feed.remove("category");
+    }
+}
+
 fn feed_topic_choices(doc: &DocumentMut) -> Vec<String> {
     let mut topics = Vec::new();
     if let Some(feeds) = doc
@@ -2036,12 +2310,9 @@ fn feed_topic_choices(doc: &DocumentMut) -> Vec<String> {
         .and_then(|table| table.get("feeds"))
         .and_then(Item::as_array_of_tables)
     {
-        for feed in feeds {
-            let category = feed
-                .get("category")
-                .and_then(Item::as_str)
-                .filter(|value| !value.trim().is_empty());
-            let topic = category.or_else(|| feed.get("topic").and_then(Item::as_str));
+        for index in 0..feeds.len() {
+            let topic = feed_config_value(doc, index, "topic");
+            let topic = topic.as_deref();
             if let Some(topic) = topic.filter(|value| !value.trim().is_empty()) {
                 if !topics
                     .iter()
@@ -2221,11 +2492,12 @@ mod tests {
         let mut settings = Settings::open(path.clone()).unwrap();
         settings.add_feed();
         let n = settings.fields[2].len();
-        settings.fields[2][n - 2].value = "News".into();
+        settings.fields[2][n - 3].value = "News".into();
         settings.fields[2][n - 1].value = "https://example.com/feed".into();
         settings.save().unwrap();
         let doc: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(doc["feeds"]["feeds"][0]["topic"].as_str(), Some("News"));
+        assert_eq!(doc["feeds"]["feeds"][0]["name"].as_str(), Some("News"));
+        assert_eq!(doc["feeds"]["feeds"][0]["topic"].as_str(), Some("Other"));
         assert_eq!(doc["notes"]["notes_dir"].as_str(), Some("/notes"));
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
