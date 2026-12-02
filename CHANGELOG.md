@@ -4,7 +4,14 @@ All notable changes to docket are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions track
 the `Cargo.toml` `version` field.
 
-## [Unreleased]
+## [0.5.6] - 2026-12-02
+
+### Fixed
+
+- **Intermittent CI failures.** Dispatch tests execute a stable fixture runner
+  instead of newly written executables, avoiding Linux `Text file busy` errors
+  during parallel subprocess launches. Failed response assertions now include
+  the underlying error.
 
 ### Changed
 
