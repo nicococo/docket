@@ -350,3 +350,70 @@ fn ai_cache_instance_is_displayed_as_feeds() {
     assert_eq!(widget.display_name(), "Feeds");
     assert_eq!(widget.id(), "feeds@ai");
 }
+
+#[test]
+fn startup_shows_cached_articles_without_switching_tabs() {
+    let cache = crate::cache::ScopedCache::ephemeral();
+    let mut cached = article("Test", "https://example.com/cached", 1);
+    cached.category = "Other".into();
+    cache.store(CACHE_KEY_ARTICLES, &vec![cached]).unwrap();
+    let widget = FeedsWidget::with_config(
+        "main".into(),
+        FeedsConfig {
+            feeds: vec![FeedSpec {
+                name: Some("Test".into()),
+                topic: Some("Other".into()),
+                category: None,
+                url: "https://example.com/feed".into(),
+            }],
+            ..Default::default()
+        },
+        Arc::new(Theme::builtin_defaults()),
+        cache,
+    );
+    assert_eq!(widget.filtered_indices(), vec![0]);
+    assert_eq!(
+        widget.selected_article().unwrap().url,
+        "https://example.com/cached"
+    );
+}
+
+#[test]
+fn saved_feed_source_that_was_removed_falls_back_to_all_sources() {
+    let mut widget = build_widget_for_expand_tests();
+    let mut state = widget.session_state();
+    state["active_source"] = serde_json::json!("Removed source");
+    widget.restore_session(state);
+    assert_eq!(widget.state.lock().unwrap().active_source, ALL_SOURCE_LABEL);
+}
+
+#[test]
+fn feed_session_restores_topic_source_selection_and_reader() {
+    let original = build_widget_for_expand_tests();
+    let mut item = article("Test", "https://example.com/second", 2);
+    item.category = "Other".into();
+    {
+        let mut st = original.state.lock().unwrap();
+        st.articles[0] = Arc::new({
+            let mut first = article("Test", "https://example.com/first", 1);
+            first.category = "Other".into();
+            first
+        });
+        st.articles.push(Arc::new(item));
+        st.active_source = "Test".into();
+        st.selected = 1;
+        st.expanded = true;
+        st.expand_user_set = true;
+        st.expanded_scroll = 3;
+    }
+    let saved = original.session_state();
+    original.cycle_tab(true);
+    let mut restored = build_widget_for_expand_tests();
+    restored.state.lock().unwrap().articles = original.state.lock().unwrap().articles.clone();
+    restored.restore_session(saved.clone());
+    assert_eq!(restored.session_state(), saved);
+    assert_eq!(
+        restored.selected_article().unwrap().url,
+        "https://example.com/second"
+    );
+}

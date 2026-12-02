@@ -21,6 +21,8 @@ Docket is a fixed four-pane terminal dashboard for quick check-ins, not a long-t
 
 Starter topics include AI, Crypto, World News, Music, Markets, Electronic, Hacker, Family, Ideas, and Optimising. All are shown by default.
 
+Docket remembers pane focus and zoom, calendar navigation, feed and email selections, and the notes cursor and scroll position across launches. Session state is saved automatically to `~/.config/docket/.runtime_state.toml`. While editing a note, global keyboard shortcuts are disabled; press `Esc` to return to navigation.
+
 ## Install
 
 Requires Herdr 0.9+, Rust, Cargo, and Python 3 on Linux or macOS:

@@ -352,6 +352,19 @@ fn selector_window(
 /// articles into view.
 const MAX_TITLE_LINES: usize = 3;
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct SessionState {
+    active_tab: String,
+    active_source: String,
+    selected: usize,
+    list_scroll: usize,
+    expanded: bool,
+    expand_user_set: bool,
+    expanded_scroll: u16,
+    search: String,
+}
+
 pub struct FeedsWidget {
     id: String,
     instance: String,
@@ -457,6 +470,7 @@ impl FeedsWidget {
             .unwrap_or_default();
         let mut initial_state = FeedsState {
             active_tab: initial_topic,
+            active_source: ALL_SOURCE_LABEL.to_string(),
             poll: crate::polling::PollTracker::new(poll_interval),
             ..Default::default()
         };
@@ -1397,6 +1411,56 @@ fn title_case_ascii(s: &str) -> String {
 
 #[async_trait]
 impl Widget for FeedsWidget {
+    fn session_state(&self) -> serde_json::Value {
+        let st = self.state.lock().expect("feeds state poisoned");
+        serde_json::to_value(SessionState {
+            active_tab: st.active_tab.clone(),
+            active_source: st.active_source.clone(),
+            selected: st.selected,
+            list_scroll: st.list_scroll,
+            expanded: st.expanded,
+            expand_user_set: st.expand_user_set,
+            expanded_scroll: st.expanded_scroll,
+            search: st
+                .search
+                .as_ref()
+                .map(|search| search.query.clone())
+                .unwrap_or_default(),
+        })
+        .expect("session state is serializable")
+    }
+
+    fn restore_session(&mut self, value: serde_json::Value) {
+        let Ok(saved) = serde_json::from_value::<SessionState>(value) else {
+            return;
+        };
+        {
+            let mut st = self.state.lock().expect("feeds state poisoned");
+            st.search = SearchFilter::new(&saved.search);
+        }
+        let tabs = self.tab_labels();
+        if !tabs.contains(&saved.active_tab) {
+            return;
+        }
+        self.state.lock().expect("feeds state poisoned").active_tab = saved.active_tab.clone();
+        let sources = self.source_labels();
+        let mut st = self.state.lock().expect("feeds state poisoned");
+        st.active_tab = saved.active_tab;
+        st.active_source = saved.active_source;
+        st.selected = saved.selected;
+        st.list_scroll = saved.list_scroll;
+        st.expanded = saved.expanded;
+        st.expand_user_set = saved.expand_user_set;
+        st.expanded_scroll = saved.expanded_scroll;
+        if !sources.contains(&st.active_source) {
+            st.active_source = ALL_SOURCE_LABEL.to_string();
+        }
+        drop(st);
+        let count = self.filtered_indices().len();
+        let mut st = self.state.lock().expect("feeds state poisoned");
+        st.selected = st.selected.min(count.saturating_sub(1));
+    }
+
     fn id(&self) -> &str {
         &self.id
     }

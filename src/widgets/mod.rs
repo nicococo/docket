@@ -198,12 +198,18 @@ pub trait Widget: Send + Sync {
 
     fn set_theme(&mut self, _theme: std::sync::Arc<Theme>) {}
 
+    fn session_state(&self) -> serde_json::Value {
+        serde_json::json!({})
+    }
+
+    fn restore_session(&mut self, _state: serde_json::Value) {}
+
     /// Returns `true` while the widget is actively capturing text input —
     /// i.e., a navigation key like `Tab` or `Shift+<letter>` should be
     /// treated as a literal character rather than a focus gesture.
     ///
-    /// The zoom retarget-suppression logic calls this on the currently-zoomed
-    /// widget before acting on `Tab` / `Shift+<letter>` / mouse-backdrop-click.
+    /// The app suppresses global keybindings during text entry and checks
+    /// this before retargeting zoom.
     /// Default returns `false` (retarget is allowed). Widgets with a text-entry
     /// mode (notes, any future search bar, etc.) should override and return
     /// `true` while that mode is active.

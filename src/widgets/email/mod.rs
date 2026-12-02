@@ -201,6 +201,15 @@ const CACHE_KEY_MESSAGES: &str = "messages";
 /// configured account.
 const CACHE_KEY_ACCOUNT_ADDRESS: &str = "account_address";
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct SessionState {
+    selected: usize,
+    scroll: usize,
+    expanded: bool,
+    folder: String,
+}
+
 pub struct EmailWidget {
     id: String,
     instance: String,
@@ -1199,6 +1208,40 @@ fn build_imap_accounts(
 
 #[async_trait]
 impl Widget for EmailWidget {
+    fn session_state(&self) -> serde_json::Value {
+        let st = self.state.lock().expect("email state poisoned");
+        serde_json::to_value(SessionState {
+            selected: st.selected,
+            scroll: st.scroll,
+            expanded: st.expanded,
+            folder: self
+                .tab_labels()
+                .get(st.active_folder_idx)
+                .cloned()
+                .unwrap_or_default(),
+        })
+        .expect("session state is serializable")
+    }
+
+    fn restore_session(&mut self, value: serde_json::Value) {
+        let Ok(saved) = serde_json::from_value::<SessionState>(value) else {
+            return;
+        };
+        let tabs = self.tab_labels();
+        let mut st = self.state.lock().expect("email state poisoned");
+        st.selected = saved.selected;
+        st.scroll = saved.scroll;
+        st.expanded = saved.expanded;
+        st.active_folder_idx = tabs
+            .iter()
+            .position(|tab| tab == &saved.folder)
+            .unwrap_or(0);
+        drop(st);
+        let count = self.filtered_messages().len();
+        let mut st = self.state.lock().expect("email state poisoned");
+        st.selected = st.selected.min(count.saturating_sub(1));
+    }
+
     fn id(&self) -> &str {
         &self.id
     }

@@ -148,6 +148,118 @@ impl App {
         }
     }
 
+    fn restore_session(&mut self, state: &crate::runtime_state::RuntimeState) {
+        if let Some(index) = self
+            .focus_order
+            .iter()
+            .position(|id| id == &state.dashboard.focused_widget)
+        {
+            self.focus_idx = index;
+        }
+        if self.manager.get(&state.dashboard.zoomed_widget).is_some() {
+            self.zoom_target = Some(ZoomTarget {
+                widget_id: state.dashboard.zoomed_widget.clone(),
+            });
+            if let Some(index) = self
+                .focus_order
+                .iter()
+                .position(|id| id == &state.dashboard.zoomed_widget)
+            {
+                self.focus_idx = index;
+            }
+        }
+        if let Some(capture) = state.dashboard.mouse_capture {
+            self.mouse_capture = capture;
+        }
+        for (id, value) in &state.widgets {
+            if let Some(widget) = self.manager.get_mut(id) {
+                widget.restore_session(value.clone());
+            }
+        }
+    }
+
+    fn session_state(&self) -> crate::runtime_state::RuntimeState {
+        let mut state = crate::runtime_state::load();
+        state.dashboard = crate::runtime_state::DashboardEntry {
+            focused_widget: self.focused_widget().unwrap_or_default().to_string(),
+            zoomed_widget: self
+                .zoom_target
+                .as_ref()
+                .map(|target| target.widget_id.clone())
+                .unwrap_or_default(),
+            mouse_capture: Some(self.mouse_capture),
+        };
+        state.widgets = self
+            .manager
+            .ids()
+            .iter()
+            .filter_map(|id| {
+                self.manager
+                    .get(id)
+                    .map(|widget| (id.clone(), widget.session_state()))
+            })
+            .collect();
+        state
+    }
+
+    fn dispatch_key(&mut self, key: crossterm::event::KeyEvent) {
+        if self.route_help_key(key) {
+            // The help overlay owns input until it closes.
+        } else if self.is_capturing_text() && self.command_buffer.is_none() {
+            let id = self
+                .zoom_target
+                .as_ref()
+                .map(|target| target.widget_id.clone())
+                .or_else(|| self.focused_widget().map(str::to_string));
+            if let Some(widget) = id.and_then(|id| self.manager.get_mut(&id)) {
+                widget.handle_key(key);
+            }
+        } else if self.command_buffer.is_none()
+            && ((key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('g'))
+                || (key.modifiers == KeyModifiers::NONE && key.code == KeyCode::Char('s')))
+        {
+            self.execute_command("settings");
+        } else if self.command_buffer.is_some() {
+            self.handle_command_bar_key(key);
+        } else if self.zoom_target.is_some() {
+            // Zoom-active dispatch: route key to the zoomed widget first,
+            // then to the zoom-modal global handler on Ignored.
+            let consumed = {
+                let widget_id = self.zoom_target.as_ref().unwrap().widget_id.clone();
+                if let Some(widget) = self.manager.get_mut(&widget_id) {
+                    widget.handle_key(key) == EventResult::Handled
+                } else {
+                    false
+                }
+            };
+            if !consumed {
+                self.handle_global_zoom_key(key);
+            }
+        } else {
+            let consumed = if let Some(id) = self.focused_widget().map(str::to_string) {
+                if let Some(widget) = self.manager.get_mut(&id) {
+                    widget.handle_key(key) == EventResult::Handled
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if !consumed {
+                self.handle_global_key(key);
+            }
+        }
+    }
+
+    fn is_capturing_text(&self) -> bool {
+        self.zoom_target
+            .as_ref()
+            .map(|target| target.widget_id.as_str())
+            .or_else(|| self.focused_widget())
+            .and_then(|id| self.manager.get(id))
+            .is_some_and(|widget| widget.is_capturing_text())
+    }
+
     /// Adjust the help overlay's vertical scroll by `delta` rows. Clamps
     /// against `help_scroll_max` (updated by the previous render) so we
     /// never scroll past the last line of content. Called by Up/Down/k/j
@@ -983,15 +1095,15 @@ fn register_default_widgets(
 pub async fn run(config_path_override: Option<PathBuf>) -> Result<()> {
     let config = config::load(config_path_override.as_deref())?;
 
-    let mut terminal =
-        enter_tui(config.global.mouse_capture).context("failed to initialize terminal")?;
-    let _guard = TerminalGuard;
-
     let mut app = App::new(config);
     app.settings_path = config_path_override;
     if let Some(path) = app.settings_path.clone() {
         apply_config_change(&mut app, &path);
     }
+
+    app.restore_session(&crate::runtime_state::load());
+    let mut terminal = enter_tui(app.mouse_capture).context("failed to initialize terminal")?;
+    let _guard = TerminalGuard;
 
     // Live-reload via the `notify` crate. Failure is non-fatal — we just
     // run without hot-reload.
@@ -1014,6 +1126,8 @@ pub async fn run(config_path_override: Option<PathBuf>) -> Result<()> {
     })?;
 
     let ctx = AppContext;
+    let mut last_saved_session = app.session_state();
+    let mut last_session_check = Instant::now();
 
     // Draw state accumulated across a coalesced burst of events (see the
     // has_pending() deferral below), so a flood of input collapses into one
@@ -1062,46 +1176,7 @@ pub async fn run(config_path_override: Option<PathBuf>) -> Result<()> {
                 }
                 // Command bar takes precedence over both widgets and globals
                 // — typing into it routes nowhere else.
-                if app.route_help_key(key) {
-                    // The help overlay owns input until it closes.
-                } else if app.command_buffer.is_none()
-                    && ((key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('g'))
-                        || (key.modifiers == KeyModifiers::NONE && key.code == KeyCode::Char('s')))
-                {
-                    app.execute_command("settings");
-                } else if app.command_buffer.is_some() {
-                    app.handle_command_bar_key(key);
-                    if app.should_quit {
-                        break;
-                    }
-                } else if app.zoom_target.is_some() {
-                    // Zoom-active dispatch: route key to the zoomed widget first,
-                    // then to the zoom-modal global handler on Ignored.
-                    let consumed = {
-                        let widget_id = app.zoom_target.as_ref().unwrap().widget_id.clone();
-                        if let Some(widget) = app.manager.get_mut(&widget_id) {
-                            widget.handle_key(key) == EventResult::Handled
-                        } else {
-                            false
-                        }
-                    };
-                    if !consumed {
-                        app.handle_global_zoom_key(key);
-                    }
-                } else {
-                    let consumed = if let Some(id) = app.focused_widget().map(str::to_string) {
-                        if let Some(widget) = app.manager.get_mut(&id) {
-                            widget.handle_key(key) == EventResult::Handled
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    };
-                    if !consumed {
-                        app.handle_global_key(key);
-                    }
-                }
+                app.dispatch_key(key);
                 // A widget may have queued a zoom request while handling
                 // that key (e.g. Email's Enter popup asking to be shown
                 // full-screen) — honor it immediately rather than waiting
@@ -1314,6 +1389,16 @@ pub async fn run(config_path_override: Option<PathBuf>) -> Result<()> {
         if app.should_quit {
             break;
         }
+        if is_tick && last_session_check.elapsed() >= Duration::from_secs(1) {
+            last_session_check = Instant::now();
+            let state = app.session_state();
+            if state != last_saved_session {
+                match crate::runtime_state::save(&state) {
+                    Ok(()) => last_saved_session = state,
+                    Err(error) => tracing::warn!(%error, "failed to save dashboard session"),
+                }
+            }
+        }
 
         // Honor any focus requests widgets queued (e.g. a timer alarm
         // pulling the clock to the front of its stack). Tick-only —
@@ -1382,6 +1467,9 @@ pub async fn run(config_path_override: Option<PathBuf>) -> Result<()> {
         deferred_force_full = false;
     }
 
+    if let Err(error) = crate::runtime_state::save(&app.session_state()) {
+        tracing::warn!(%error, "failed to save dashboard session");
+    }
     Ok(())
 }
 
@@ -1425,6 +1513,111 @@ impl Drop for TerminalGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "widget-notes")]
+    #[test]
+    fn editing_notes_owns_global_keys_in_both_layouts() {
+        use crate::widgets::{
+            notes::{NotesConfig, NotesWidget},
+            Widget,
+        };
+        use crossterm::event::KeyEvent;
+        let dir = std::env::temp_dir().join(format!(
+            "docket-key-routing-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut notes = NotesWidget::with_config(
+            "main".into(),
+            NotesConfig {
+                notes_dir: Some(dir.to_string_lossy().into_owned()),
+                ..Default::default()
+            },
+            Arc::new(Theme::builtin_defaults()),
+        );
+        notes.handle_key(KeyEvent::new(KeyCode::Char('+'), KeyModifiers::NONE));
+        let mut app = App::new(Config::default());
+        app.manager = WidgetManager::new();
+        app.manager.register_boxed(Box::new(notes));
+        app.focus_order = vec!["notes".into()];
+        app.focus_idx = 0;
+        for zoomed in [false, true] {
+            app.zoom_target = zoomed.then(|| ZoomTarget {
+                widget_id: "notes".into(),
+            });
+            for ch in "sq?:Z".chars() {
+                app.dispatch_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
+            }
+            app.dispatch_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+            app.dispatch_key(KeyEvent::new(KeyCode::Char('G'), KeyModifiers::SHIFT));
+            app.dispatch_key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL));
+            app.dispatch_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+            assert!(app.settings.is_none());
+            assert!(!app.show_help);
+            assert!(!app.should_quit);
+            assert!(app.command_buffer.is_none());
+            assert_eq!(app.focused_widget(), Some("notes"));
+            assert_eq!(app.zoom_target.is_some(), zoomed);
+        }
+        app.dispatch_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(!app.is_capturing_text());
+        let text = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "md"))
+            .map(|entry| std::fs::read_to_string(entry.path()).unwrap())
+            .collect::<String>();
+        assert!(text.contains("sq?:Z") && text.matches('G').count() == 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(feature = "widgets-all")]
+    #[test]
+    fn session_restores_focus_zoom_and_widget_navigation_through_toml() {
+        let mut original = App::new(Config::default());
+        original.focus_idx = 1;
+        original.zoom_target = Some(ZoomTarget {
+            widget_id: "feeds@ai".into(),
+        });
+        original.mouse_capture = false;
+        original
+            .manager
+            .get_mut("calendar")
+            .unwrap()
+            .handle_key(crossterm::event::KeyEvent::new(
+                KeyCode::Char('m'),
+                KeyModifiers::NONE,
+            ));
+        let state = original.session_state();
+        let encoded = toml::to_string(&state).unwrap();
+        let state = toml::from_str(&encoded).unwrap();
+        let mut restored = App::new(Config::default());
+        restored.restore_session(&state);
+        assert_eq!(restored.focused_widget(), Some("feeds@ai"));
+        assert_eq!(restored.zoom_target, original.zoom_target);
+        assert!(!restored.mouse_capture);
+        for id in original.manager.ids() {
+            assert_eq!(
+                restored.manager.get(id).unwrap().session_state(),
+                original.manager.get(id).unwrap().session_state(),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn removed_panes_in_saved_session_fall_back_to_default_focus() {
+        let mut app = App::new(Config::default());
+        let mut state = crate::runtime_state::RuntimeState::default();
+        state.dashboard.focused_widget = "removed".into();
+        state.dashboard.zoomed_widget = "removed".into();
+        app.restore_session(&state);
+        assert_eq!(app.focus_idx, 0);
+        assert!(app.zoom_target.is_none());
+    }
 
     #[test]
     fn help_intercepts_scroll_keys_before_the_focused_widget() {

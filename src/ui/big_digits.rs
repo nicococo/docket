@@ -23,7 +23,7 @@ const GLYPH_WIDTH: usize = 3;
 /// (brightness fade, hue rotation, near-white top, neutral fade) but the
 /// color comes from the active color scheme. Change scheme → big digits
 /// follow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Gradient {
     #[default]

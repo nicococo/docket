@@ -468,6 +468,19 @@ impl NotesState {
     }
 }
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct SessionState {
+    cursor_row: usize,
+    cursor_col: usize,
+    content_scroll: u16,
+    list_scroll: u16,
+    board_col: usize,
+    board_row: usize,
+    content_focused: bool,
+    inserting: bool,
+}
+
 pub struct NotesWidget {
     id: String,
     instance: String,
@@ -1360,6 +1373,51 @@ fn char_offset_to_byte(s: &str, char_offset: usize) -> usize {
 
 #[async_trait]
 impl Widget for NotesWidget {
+    fn session_state(&self) -> serde_json::Value {
+        let st = self.state.lock().expect("notes state poisoned");
+        serde_json::to_value(SessionState {
+            cursor_row: st.cursor_row,
+            cursor_col: st.cursor_col,
+            content_scroll: st.content_scroll,
+            list_scroll: st.list_scroll,
+            board_col: st.board_col,
+            board_row: st.board_row,
+            content_focused: st.focus == SubFocus::Content,
+            inserting: st.mode == Mode::Insert,
+        })
+        .expect("session state is serializable")
+    }
+
+    fn restore_session(&mut self, value: serde_json::Value) {
+        let Ok(saved) = serde_json::from_value::<SessionState>(value) else {
+            return;
+        };
+        let mut st = self.state.lock().expect("notes state poisoned");
+        st.cursor_row = saved.cursor_row;
+        st.cursor_col = saved.cursor_col;
+        st.content_scroll = saved.content_scroll;
+        st.list_scroll = saved.list_scroll;
+        st.board_col = saved.board_col;
+        st.board_row = saved.board_row;
+        st.focus = if saved.content_focused {
+            SubFocus::Content
+        } else {
+            SubFocus::List
+        };
+        st.mode = if saved.inserting && st.active.is_some() {
+            Mode::Insert
+        } else {
+            Mode::Normal
+        };
+        let line_count = st
+            .active
+            .and_then(|i| st.notes.get(i))
+            .map(|note| note.body.split('\n').count())
+            .unwrap_or(1);
+        st.cursor_row = st.cursor_row.min(line_count.saturating_sub(1));
+        st.cursor_col = st.cursor_col.min(active_line_len(&st));
+    }
+
     fn id(&self) -> &str {
         &self.id
     }
@@ -3094,8 +3152,7 @@ impl NotesWidget {
         //   Ctrl-V          — paste from system clipboard
         //   Ctrl-Z          — undo
         //   Ctrl-Shift-Z    — redo
-        // Anything else with a Ctrl modifier is ignored so the global
-        // dispatcher can still handle Ctrl-C, etc.
+        // Other Ctrl chords are ignored; the app suppresses globals while editing.
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             let shift = key.modifiers.contains(KeyModifiers::SHIFT);
             match key.code {

@@ -57,6 +57,16 @@ use crate::ui::{apply_title_row, big_digits, MetadataEmphasis};
 /// immediately — see `maybe_auto_roll`.
 pub(super) const AUTO_ROLL_FOCUSED_IDLE: Duration = Duration::from_secs(5 * 60);
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct SessionState {
+    gradient: crate::ui::big_digits::Gradient,
+    agenda_scroll: u16,
+    week_col_scroll: [u16; 7],
+    view: CalendarView,
+    anchor: String,
+}
+
 pub struct CalendarWidget {
     id: String,
     instance: String,
@@ -2245,6 +2255,34 @@ fn wrap_event_title(text: &str, max_width: usize, max_lines: usize) -> Vec<Strin
 
 #[async_trait]
 impl Widget for CalendarWidget {
+    fn session_state(&self) -> serde_json::Value {
+        let st = self.state.lock().expect("calendar state poisoned");
+        serde_json::to_value(SessionState {
+            gradient: st.gradient,
+            agenda_scroll: st.agenda_scroll,
+            week_col_scroll: st.week_col_scroll,
+            view: self.view,
+            anchor: self.anchor.to_string(),
+        })
+        .expect("session state is serializable")
+    }
+
+    fn restore_session(&mut self, value: serde_json::Value) {
+        let Ok(saved) = serde_json::from_value::<SessionState>(value) else {
+            return;
+        };
+        if let Ok(anchor) = saved.anchor.parse::<NaiveDate>() {
+            self.anchor = anchor;
+            self.view = saved.view;
+            self.mark_dirty_if_uncovered();
+        }
+        let mut st = self.state.lock().expect("calendar state poisoned");
+        st.gradient = saved.gradient;
+        st.agenda_scroll = saved.agenda_scroll;
+        st.week_col_scroll = saved.week_col_scroll;
+        st.agenda_autoscroll_done = true;
+    }
+
     fn id(&self) -> &str {
         &self.id
     }

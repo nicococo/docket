@@ -5,8 +5,8 @@
 //! Runtime state — tiny user-state file separate from config.toml.
 //!
 //! Holds things that change as the user *uses* docket (rather than
-//! things the user explicitly *configures*). Today: which note was
-//! last open. Lives at `~/.config/docket/.runtime_state.toml`
+//! things the user explicitly *configures*). Includes pane focus, zoom,
+//! and each widget’s navigation state. Lives at `~/.config/docket/.runtime_state.toml`
 //! (dot-prefixed to keep it out of casual `ls` listings alongside the
 //! user-authored TOMLs).
 //!
@@ -39,7 +39,7 @@ pub const RUNTIME_STATE_VERSION: u32 = 3;
 /// File name (relative to the config dir). Dot-prefixed.
 pub const RUNTIME_STATE_FILENAME: &str = ".runtime_state.toml";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RuntimeState {
     #[serde(default = "default_version")]
     pub version: u32,
@@ -49,6 +49,10 @@ pub struct RuntimeState {
     /// by the widget id (`"notes"`, `"notes@work"`, …).
     #[serde(default)]
     pub notes: HashMap<String, NotesEntry>,
+    #[serde(default)]
+    pub dashboard: DashboardEntry,
+    #[serde(default)]
+    pub widgets: HashMap<String, serde_json::Value>,
 }
 
 // Manual `Default` rather than `derive` so a freshly-constructed
@@ -61,12 +65,22 @@ impl Default for RuntimeState {
         Self {
             version: RUNTIME_STATE_VERSION,
             notes: HashMap::new(),
+            dashboard: DashboardEntry::default(),
+            widgets: HashMap::new(),
         }
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DashboardEntry {
+    pub focused_widget: String,
+    pub zoomed_widget: String,
+    pub mouse_capture: Option<bool>,
+}
+
 /// Per-notes-instance persisted state.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct NotesEntry {
     /// Stable note id (the on-disk filename stem) the user had open
     /// at exit. `None` when the store was empty. Restored only when
@@ -203,6 +217,8 @@ mod tests {
         let mut state = RuntimeState {
             version: RUNTIME_STATE_VERSION,
             notes: HashMap::new(),
+            dashboard: DashboardEntry::default(),
+            widgets: HashMap::new(),
         };
         state.notes.insert(
             "notes".into(),
