@@ -453,10 +453,17 @@ mod tests {
     }
     #[cfg(unix)]
     fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/usr/bin/env python3\n{body}")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(path.with_extension("py"), body).unwrap();
+        // Execute an unchanged file: parallel spawns can inherit a fixture's write
+        // descriptor until exec, making newly written executables fail with ETXTBSY.
+        if !path.exists() {
+            std::os::unix::fs::symlink(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dispatch-script.py"),
+                &path,
+            )
+            .unwrap();
+        }
         path
     }
 
@@ -563,7 +570,7 @@ assert sys.argv[1:] == ['tab', 'close', 'w7:t8']
         assert!(run_worker_with(&path, Some(&agent), &herdr).await.is_err());
         let saved = std::fs::read_to_string(fixture.0.join("Agent result test.md")).unwrap();
         assert!(saved.contains("Status: Failed"));
-        assert!(saved.contains("permission denied"));
+        assert!(saved.contains("permission denied"), "{saved}");
         assert!(saved.contains(work.0.to_str().unwrap()));
         assert!(work.0.join("stderr").exists());
     }
@@ -580,12 +587,8 @@ assert sys.argv[1:] == ['tab', 'close', 'w7:t8']
             (r#"{}"#, false),
         ] {
             let agent = script(&fixture.0, "agent", &format!("print({response:?})"));
-            assert_eq!(
-                execute(&job(&fixture.0, "claude"), &work.0, &agent)
-                    .await
-                    .is_ok(),
-                valid
-            );
+            let result = execute(&job(&fixture.0, "claude"), &work.0, &agent).await;
+            assert_eq!(result.is_ok(), valid, "response {response}: {result:?}");
         }
         let path = work.0.join("huge");
         std::fs::write(&path, vec![b'x'; MAX_RESULT_BYTES as usize + 1]).unwrap();
@@ -659,7 +662,10 @@ else:
             "import sys\nprint('submission rejected', file=sys.stderr)\nsys.exit(1)",
         );
         let error = run(&failed, &["pane", "run"]).await.unwrap_err();
-        assert!(error.to_string().contains("submission rejected"));
+        assert!(
+            error.to_string().contains("submission rejected"),
+            "{error:#}"
+        );
     }
 
     #[cfg(unix)]
