@@ -330,7 +330,7 @@ fn manual_toggle_off_overrides_auto_expand_at_full() {
 #[test]
 fn feeds_expose_only_article_tabs_and_supported_commands() {
     let widget = build_widget_for_expand_tests();
-    assert_eq!(widget.tab_labels(), vec!["All", "Test"]);
+    assert_eq!(widget.tab_labels(), vec!["Other"]);
     assert!(widget.match_command("feeds-digest").is_none());
     assert!(widget.match_command("feeds-summary").is_none());
     assert!(matches!(

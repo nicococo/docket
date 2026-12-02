@@ -372,6 +372,17 @@ impl Settings {
             false,
             false,
         );
+        add(
+            3,
+            "notes",
+            None,
+            "agent",
+            "Notes agent".into(),
+            "Herdr agent kind for board tasks (a), e.g. codex or claude.",
+            "codex",
+            false,
+            false,
+        );
         drop(add);
         let mut credentials = Vec::new();
         let labels: Vec<String> = doc
@@ -2419,6 +2430,12 @@ mod tests {
             .find(|f| f.key == "refresh_minutes")
             .unwrap();
         f.value = "10".into();
+        let agent = settings.fields[3]
+            .iter_mut()
+            .find(|f| f.key == "agent")
+            .unwrap();
+        assert_eq!(agent.value, "codex");
+        agent.value = "claude".into();
         settings.save().unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# preserve me"));
@@ -2426,6 +2443,7 @@ mod tests {
         assert_eq!(doc["email"]["refresh_minutes"].as_integer(), Some(10));
         assert_eq!(doc["email"]["accounts"][0]["label"].as_str(), Some("work"));
         assert_eq!(doc["notes"]["notes_dir"].as_str(), Some("/notes"));
+        assert_eq!(doc["notes"]["agent"].as_str(), Some("claude"));
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

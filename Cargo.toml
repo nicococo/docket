@@ -54,11 +54,12 @@ crossterm = { version = "0.28", features = ["event-stream"] }
 # Async. We pull only what we use: `rt-multi-thread` for the runtime +
 # `spawn_blocking` / `block_in_place` (sync IMAP);
 # `macros` for `#[tokio::main]` / `#[tokio::test]` / `join!` / `select!`;
-# `net` + `io-util` for the OAuth loopback TCP listener; `time` for
+# `net` + `io-util` for the OAuth loopback TCP listener; `process` for
+# background Herdr agent dispatch; `time` for
 # polling intervals + per-request timeouts; `sync` for the mpsc channels.
-# Dropping the `"full"` feature shaves the unused fs/process/signal
+# Dropping the `"full"` feature shaves unused fs and signal
 # subsystems and ~5 transitive crates.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "process"] }
 
 # HTTP & serialization
 # `gzip`/`brotli`/`deflate` + `http2` so the shared HTTP client can

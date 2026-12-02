@@ -66,6 +66,7 @@
 //! columns read as distinct cards rather than a fused block.
 
 pub mod board;
+mod dispatch;
 pub mod store;
 pub mod tree;
 
@@ -107,6 +108,8 @@ pub struct NotesConfig {
     /// [`store::resolve_root`].
     #[serde(default)]
     pub notes_dir: Option<String>,
+    #[serde(default)]
+    pub agent: Option<String>,
     /// Per-widget `Shift+<letter>` shortcut preferences. Empty falls
     /// through to a built-in default list.
     #[serde(default)]
@@ -294,6 +297,8 @@ struct NotesState {
     pending: PendingChord,
     /// `Some` when a delete is awaiting y/N confirmation.
     confirm_delete: Option<String>,
+    confirm_dispatch: Option<dispatch::Dispatch>,
+    dispatching: bool,
     /// `Some` while the `[[wikilink]]` preview modal for the selected
     /// board card is open (see `open_board_link_preview`). Gates key
     /// dispatch the same way `confirm_delete` does.
@@ -372,6 +377,8 @@ impl Default for NotesState {
             focus: SubFocus::Content,
             pending: PendingChord::None,
             confirm_delete: None,
+            confirm_dispatch: None,
+            dispatching: false,
             board_link_preview: None,
             open_email_request: None,
             status: None,
@@ -1499,9 +1506,23 @@ impl Widget for NotesWidget {
         let st = self.state.lock().expect("notes state poisoned");
         let confirm_name = st.confirm_delete.clone();
         let link_preview_open = st.board_link_preview.is_some();
+        let dispatch = st.confirm_dispatch.clone();
         drop(st);
         if let Some(name) = confirm_name {
             self.render_confirm_modal(frame, inner, &name);
+        } else if let Some(dispatch) = dispatch {
+            let title = format!(" Dispatch {} in Herdr? ", dispatch.agent);
+            crate::ui::modal::render(
+                frame,
+                inner,
+                &self.theme,
+                crate::ui::modal::ConfirmModal {
+                    title: &title,
+                    target: &truncate_for_meta(&dispatch.task, 46),
+                    hint: Some("  [y] dispatch task + linked notes · any other key cancels"),
+                    max_width: 64,
+                },
+            );
         } else if link_preview_open {
             self.render_link_preview_modal(frame, inner);
         }
@@ -1514,6 +1535,10 @@ impl Widget for NotesWidget {
         // here — the per-mode handler decides.
         {
             let st = self.state.lock().expect("notes state poisoned");
+            if st.confirm_dispatch.is_some() {
+                drop(st);
+                return self.handle_dispatch_key(key);
+            }
             if st.confirm_delete.is_some() {
                 drop(st);
                 return self.handle_confirm_key(key);
@@ -1536,6 +1561,15 @@ impl Widget for NotesWidget {
     }
 
     fn handle_mouse(&mut self, mouse: MouseEvent, _area: Rect) -> EventResult {
+        if self
+            .state
+            .lock()
+            .expect("notes state poisoned")
+            .confirm_dispatch
+            .is_some()
+        {
+            return EventResult::Handled;
+        }
         let mode = self.state.lock().expect("notes state poisoned").mode;
         let content_rect = *self.last_content_rect.lock().unwrap();
         let list_rect = *self.last_list_rect.lock().unwrap();
@@ -1714,6 +1748,7 @@ impl Widget for NotesWidget {
     fn config(&self) -> serde_json::Value {
         serde_json::json!({
             "shortcuts": self.config.shortcuts,
+            "agent": self.config.agent,
         })
     }
 
@@ -1759,6 +1794,10 @@ impl Widget for NotesWidget {
             ("mouse wheel", "scroll list or content (VIEW mode)"),
             ("scrollbar click", "jump scroll position"),
             ("t", "toggle board rendering for the active note"),
+            (
+                "a (board)",
+                "dispatch selected task and linked notes in Herdr",
+            ),
             ("h / j / k / l (board)", "select card / column (VIEW mode)"),
             ("space / x (board)", "toggle card checkbox"),
             ("H / L (board)", "move card to prev / next column"),
@@ -2207,7 +2246,7 @@ impl NotesWidget {
         }
 
         if footer_rows > 0 {
-            let hint = "  h/j/k/l select \u{b7} space/x toggle \u{b7} H/L move column \u{b7} o new card \u{b7} t toggle board";
+            let hint = "  h/j/k/l select \u{b7} space/x toggle \u{b7} a dispatch \u{b7} H/L move column \u{b7} o new card \u{b7} t toggle board";
             let footer_rect = Rect {
                 x: area.x,
                 y: area.y + body_height,
@@ -2502,6 +2541,83 @@ impl NotesWidget {
             )));
             frame.render_widget(Paragraph::new(lines), footer_rect);
         }
+    }
+
+    fn ask_dispatch(&self) {
+        let mut st = self.state.lock().expect("notes state poisoned");
+        if st.dispatching {
+            st.set_status("Agent dispatch already in progress");
+            return;
+        }
+        let Some(note) = st.active.and_then(|i| st.notes.get(i)) else {
+            return;
+        };
+        if board::parse(&note.body)
+            .columns
+            .get(st.board_col)
+            .and_then(|c| c.cards.get(st.board_row))
+            .is_none()
+        {
+            return;
+        }
+        match dispatch::Dispatch::build(
+            self.config.agent.as_deref().unwrap_or("codex"),
+            note,
+            st.board_col,
+            st.board_row,
+            &st.notes,
+        ) {
+            Ok(dispatch) => st.confirm_dispatch = Some(dispatch),
+            Err(err) => st.set_status(err.to_string()),
+        }
+    }
+
+    fn handle_dispatch_key(&self, key: KeyEvent) -> EventResult {
+        let mut st = self.state.lock().expect("notes state poisoned");
+        let Some(dispatch) = st.confirm_dispatch.take() else {
+            return EventResult::Handled;
+        };
+        if !matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT)
+            || crate::ui::modal::dispatch_key(key) != crate::ui::modal::ConfirmChoice::Confirm
+        {
+            return EventResult::Handled;
+        }
+        let workspace = match (
+            std::env::var("HERDR_ENV"),
+            std::env::var("HERDR_WORKSPACE_ID"),
+        ) {
+            (Ok(env), Ok(workspace)) if env == "1" && !workspace.is_empty() => workspace,
+            _ => {
+                st.set_status("Dispatch requires docket running inside Herdr");
+                return EventResult::Handled;
+            }
+        };
+        let cwd = match std::env::current_dir() {
+            Ok(cwd) => cwd,
+            Err(err) => {
+                st.set_status(format!("Dispatch failed: {err}"));
+                return EventResult::Handled;
+            }
+        };
+        st.dispatching = true;
+        st.set_status("Dispatching agent…");
+        let state = self.state.clone();
+        tokio::spawn(async move {
+            let result = dispatch.launch(&workspace, &cwd).await;
+            let mut st = state.lock().expect("notes state poisoned");
+            st.dispatching = false;
+            match result {
+                Ok(tab) => {
+                    st.set_status(format!("Dispatched {} in Herdr tab {tab}", dispatch.agent))
+                }
+                Err(err) => {
+                    tracing::warn!(error = ?err, "notes: dispatch failed");
+                    st.set_status(format!("{err:#}"));
+                }
+            }
+            st.dirty = true;
+        });
+        EventResult::Handled
     }
 
     fn render_confirm_modal(&self, frame: &mut Frame, parent: Rect, name: &str) {
@@ -2817,6 +2933,11 @@ impl NotesWidget {
             KeyCode::Char('t') if st.focus == SubFocus::Content && st.active.is_some() => {
                 drop(st);
                 self.toggle_board_marker();
+                EventResult::Handled
+            }
+            KeyCode::Char('a') if board_ctx => {
+                drop(st);
+                self.ask_dispatch();
                 EventResult::Handled
             }
             // Board-only: append a new card to the selected column and

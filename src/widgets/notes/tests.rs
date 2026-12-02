@@ -871,3 +871,96 @@ fn delete_on_group_row_does_not_target_hidden_active_note() {
     w.handle_key(key(KeyCode::Char('d')));
     assert!(w.state.lock().unwrap().confirm_delete.is_none());
 }
+
+fn dispatch_board(w: &NotesWidget) {
+    let mut st = w.state.lock().unwrap();
+    st.notes = vec![Note {
+        id: "Board".into(),
+        body: "Board\n<!-- board -->\n## Todo\n- [ ] Build [[Spec]]".into(),
+        modified: std::time::SystemTime::UNIX_EPOCH,
+    }];
+    st.active = Some(0);
+    st.mode = Mode::Normal;
+    st.focus = SubFocus::Content;
+}
+
+#[test]
+fn dispatch_only_arms_for_board_content_with_selected_task() {
+    let mut w = make_widget();
+    dispatch_board(&w);
+    for (focus, mode, row) in [
+        (SubFocus::List, Mode::Normal, 0),
+        (SubFocus::Content, Mode::Insert, 0),
+        (SubFocus::Content, Mode::Normal, 4),
+    ] {
+        {
+            let mut st = w.state.lock().unwrap();
+            st.focus = focus;
+            st.mode = mode;
+            st.board_row = row;
+        }
+        w.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+        assert!(w.state.lock().unwrap().confirm_dispatch.is_none());
+    }
+    dispatch_board(&w);
+    w.state.lock().unwrap().notes[0].body = "Plain note\n- [ ] task".into();
+    w.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+    assert!(w.state.lock().unwrap().confirm_dispatch.is_none());
+}
+
+#[test]
+fn dispatch_confirmation_renders_configured_agent_and_cancels_without_edits() {
+    let mut w = make_widget();
+    w.apply_config(serde_json::json!({"agent": "claude"}))
+        .unwrap();
+    dispatch_board(&w);
+    let original = w.state.lock().unwrap().notes[0].body.clone();
+    w.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+    assert_eq!(
+        w.state
+            .lock()
+            .unwrap()
+            .confirm_dispatch
+            .as_ref()
+            .unwrap()
+            .agent,
+        "claude"
+    );
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 25)).unwrap();
+    terminal.draw(|f| w.render(f, f.area(), true)).unwrap();
+    let text: String = terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(text.contains("Dispatch claude in Herdr?"));
+    assert!(text.contains("Build [[Spec]]"));
+    w.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    let st = w.state.lock().unwrap();
+    assert!(st.confirm_dispatch.is_none());
+    assert!(!st.dispatching);
+    assert_eq!(st.notes[0].body, original);
+}
+
+#[test]
+fn dispatch_snapshot_survives_selection_change_and_ctrl_y_cancels() {
+    let mut w = make_widget();
+    dispatch_board(&w);
+    w.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+    {
+        let mut st = w.state.lock().unwrap();
+        st.notes[0].body = "Changed externally".into();
+        assert!(st
+            .confirm_dispatch
+            .as_ref()
+            .unwrap()
+            .prompt
+            .contains("Task: Build [[Spec]]"));
+    }
+    w.handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL));
+    let st = w.state.lock().unwrap();
+    assert!(st.confirm_dispatch.is_none());
+    assert!(!st.dispatching);
+}
