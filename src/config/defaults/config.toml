@@ -72,6 +72,7 @@ first_day_of_week = "sunday"
 # below. `docket --init` seeds this alongside the fixed feeds pane
 # so there's real content on first launch.
 poll_interval_secs = 900
+disabled_topics = []
 
 # Preferred Shift+<letter> shortcut keys. First-fit: the app claims
 # the first letter not already taken by another widget.
@@ -81,45 +82,136 @@ shortcuts = ["A", "I"]
 # the always-available kind-level :feeds* commands.
 commands = ["ai"]
 
-# Active feeds — each becomes a tab (←/→ to switch). Comment one out
-# to disable it, or add your own.
+# Feeds are grouped into topic tabs. ←/→ or h/l cycles topics; 1–9 jumps
+# to the first nine topics, and 0 jumps to the tenth. Add a name to
+# disabled_topics above to hide a topic.
 
 [[feeds.feeds]]
 topic = "Research"
+category = "AI"
 url = "https://www.marktechpost.com/feed"
 
 [[feeds.feeds]]
 topic = "HF"
+category = "AI"
 url = "https://huggingface.co/blog/feed.xml"
 
 [[feeds.feeds]]
 topic = "Venture"
+category = "AI"
 url = "https://venturebeat.com/category/ai/feed/"
 
 [[feeds.feeds]]
 topic = "Weekly"
+category = "AI"
 url = "https://lastweekin.ai/feed/"
 
 [[feeds.feeds]]
 topic = "Papers"
+category = "AI"
 url = "https://www.thegradient.pub/rss/"
 
 [[feeds.feeds]]
 topic = "OpenAI"
+category = "AI"
 url = "https://openai.com/news/rss.xml"
 
 [[feeds.feeds]]
 topic = "r/LocalLLaMA"
+category = "AI"
 url = "https://www.reddit.com/r/LocalLLaMA/.rss"
 
 [[feeds.feeds]]
 topic = "r/MLNews"
+category = "AI"
 url = "https://www.reddit.com/r/machinelearningnews/.rss"
 
 [[feeds.feeds]]
 topic = "Data Science"
+category = "AI"
 url = "https://towardsdatascience.com/feed"
 
 [[feeds.feeds]]
 topic = "arXiv"
+category = "AI"
 url = "https://export.arxiv.org/api/query?search_query=cat:cs.AI&sortBy=submittedDate&sortOrder=descending&max_results=16"
+
+[[feeds.feeds]]
+topic = "CoinDesk"
+category = "Crypto"
+url = "https://www.coindesk.com/arc/outboundfeeds/rss/"
+
+[[feeds.feeds]]
+topic = "Cointelegraph"
+category = "Crypto"
+url = "https://cointelegraph.com/rss"
+
+[[feeds.feeds]]
+topic = "BBC World"
+category = "World News"
+url = "https://feeds.bbci.co.uk/news/world/rss.xml"
+
+[[feeds.feeds]]
+topic = "The Guardian World"
+category = "World News"
+url = "https://www.theguardian.com/world/rss"
+
+[[feeds.feeds]]
+topic = "Pitchfork"
+category = "Music"
+url = "https://pitchfork.com/rss/news/"
+
+[[feeds.feeds]]
+topic = "Stereogum"
+category = "Music"
+url = "https://www.stereogum.com/feed/"
+
+[[feeds.feeds]]
+topic = "Bloomberg Markets"
+category = "Markets"
+url = "https://feeds.bloomberg.com/markets/news.rss"
+
+[[feeds.feeds]]
+topic = "CNBC"
+category = "Markets"
+url = "https://www.cnbc.com/id/100003114/device/rss/rss.html"
+
+[[feeds.feeds]]
+topic = "Mixmag"
+category = "Electronic"
+url = "https://mixmag.net/rss.xml"
+
+[[feeds.feeds]]
+topic = "Hacker News"
+category = "Hacker"
+url = "https://news.ycombinator.com/rss"
+
+[[feeds.feeds]]
+topic = "Krebs on Security"
+category = "Hacker"
+url = "https://krebsonsecurity.com/feed/"
+
+[[feeds.feeds]]
+topic = "ScienceDaily: Parenting"
+category = "Family"
+url = "https://www.sciencedaily.com/rss/mind_brain/parenting.xml"
+
+[[feeds.feeds]]
+topic = "Guardian: Parents"
+category = "Family"
+url = "https://www.theguardian.com/lifeandstyle/parents-and-parenting/rss"
+
+[[feeds.feeds]]
+topic = "Aeon"
+category = "Ideas"
+url = "https://aeon.co/feed.rss"
+
+[[feeds.feeds]]
+topic = "Farnam Street"
+category = "Ideas"
+url = "https://fs.blog/feed/"
+
+[[feeds.feeds]]
+topic = "Ness Labs"
+category = "Optimising"
+url = "https://nesslabs.com/feed"

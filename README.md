@@ -15,7 +15,7 @@ Docket is a fixed four-pane terminal dashboard for quick check-ins, not a long-t
 ## The panes
 
 - **Calendar** — See today across local, CalDAV, and ICS calendars without leaving the terminal.
-- **Feeds** — Scan selected RSS and Atom sources for what’s new.
+- **Feeds** — Scan RSS and Atom sources grouped into AI, Crypto, World News, Music, Markets, Electronic, Hacker, Family, Ideas, and Optimising. Use ←/→ to cycle topics, 1–9 to jump to the first nine, and 0 for the tenth; hide topics in Settings → Feeds.
 - **Notes** — Keep quick Markdown notes and checklists. Board notes render as a Kanban view and remain ordinary Markdown.
 - **Email** — Triage unread mail and messages from the last *N* days: mark read or unread, or delete in bulk.
 
@@ -92,6 +92,7 @@ Move Docket to another Herdr computer with one button: open Settings → Herdr a
 
 ## Changelog
 
+- **v0.5.5:** Add Markets, Electronic, Hacker, Family, Ideas, and Optimising feed topics, with `0` as a shortcut to the tenth topic.
 - **v0.5.4:** Make Arcade the default, make Paper terminal-background friendly, and add a Notes-only background theme.
 - **v0.5.3:** Add five built-in themes, random high-contrast palette generation, and a readability checker.
 - **v0.5.2:** Add one-button transfer of Docket setup, accounts, calendar file, and Markdown notes to another Herdr computer over SSH.

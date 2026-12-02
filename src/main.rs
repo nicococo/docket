@@ -750,6 +750,7 @@ mod agent_tests {
                     title: "Release notes".into(),
                     url: "https://example.com/release".into(),
                     topic: "Tech".into(),
+                    category: "Tech".into(),
                     source: "Example".into(),
                     published: Utc::now(),
                     summary: Some("A new release".into()),

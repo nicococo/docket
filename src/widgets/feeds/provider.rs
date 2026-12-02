@@ -31,6 +31,8 @@ pub struct FeedArticle {
     pub title: String,
     pub url: String,
     pub topic: String,
+    #[serde(default)]
+    pub category: String,
     pub source: String,
     pub published: DateTime<Utc>,
     pub summary: Option<String>,
@@ -46,6 +48,7 @@ pub struct FeedArticle {
 #[derive(Debug, Clone)]
 pub struct FeedDefinition {
     pub topic: String,
+    pub category: String,
     pub url: String,
 }
 
@@ -152,7 +155,7 @@ impl FeedsRssProvider {
             .unwrap_or_else(|| feed.topic.clone());
         let mut articles = Vec::with_capacity(parsed.entries.len());
         for entry in parsed.entries {
-            if let Some(a) = entry_to_article(entry, &feed.topic, &source) {
+            if let Some(a) = entry_to_article(entry, &feed.topic, &feed.category, &source) {
                 articles.push(a);
             }
         }
@@ -163,6 +166,7 @@ impl FeedsRssProvider {
 fn entry_to_article(
     entry: feed_rs::model::Entry,
     topic: &str,
+    category: &str,
     source: &str,
 ) -> Option<FeedArticle> {
     let title = entry.title.map(|t| t.content).unwrap_or_default();
@@ -196,6 +200,7 @@ fn entry_to_article(
         title,
         url,
         topic: topic.to_string(),
+        category: category.to_string(),
         source: source.to_string(),
         published,
         summary,
@@ -244,6 +249,7 @@ mod tests {
                 title: "a".into(),
                 url: "https://x".into(),
                 topic: "World".into(),
+                category: "World".into(),
                 source: "WSJ".into(),
                 published: Utc::now(),
                 summary: None,
@@ -253,6 +259,7 @@ mod tests {
                 title: "b".into(),
                 url: "https://x".into(),
                 topic: "Business".into(),
+                category: "Business".into(),
                 source: "WSJ".into(),
                 published: Utc::now(),
                 summary: None,
@@ -275,6 +282,7 @@ mod tests {
                 title: "Pope".into(),
                 url: url_world.into(),
                 topic: "World".into(),
+                category: "World".into(),
                 source: "WSJ World".into(),
                 published: Utc::now(),
                 summary: None,
@@ -284,6 +292,7 @@ mod tests {
                 title: "Pope".into(),
                 url: url_tech.into(),
                 topic: "Tech".into(),
+                category: "Tech".into(),
                 source: "WSJ Tech".into(),
                 published: Utc::now(),
                 summary: None,

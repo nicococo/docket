@@ -1,6 +1,6 @@
 id = "nicococo.docket"
 name = "docket"
-version = "0.5.4"
+version = "0.5.5"
 min_herdr_version = "0.9.0"
 description = "A quick-glance cockpit and shared Markdown memory for people and agents across projects and machines."
 platforms = ["linux", "macos"]

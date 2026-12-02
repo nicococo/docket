@@ -92,12 +92,19 @@ pub struct FeedsConfig {
     /// TOML.
     #[serde(default)]
     pub feeds: Vec<FeedSpec>,
+
+    /// Topic names to hide from the tab strip; remove a name to re-enable it.
+    #[serde(default)]
+    pub disabled_topics: Vec<String>,
 }
 
 /// One `[[feeds]]` entry from the per-instance TOML.
 #[derive(Debug, Clone, Deserialize)]
 pub struct FeedSpec {
+    /// Feed label, also used as the category when `category` is omitted.
     pub topic: String,
+    #[serde(default)]
+    pub category: Option<String>,
     pub url: String,
 }
 
@@ -113,6 +120,7 @@ impl Default for FeedsConfig {
             shortcuts: Vec::new(),
             commands: Vec::new(),
             feeds: Vec::new(),
+            disabled_topics: Vec::new(),
         }
     }
 }
@@ -169,9 +177,10 @@ impl SearchFilter {
     /// Total case-insensitive substring matches across title, topic,
     /// and (if present) summary. Used both as the "include?" predicate
     /// (>0 means include) and as the sort key (higher wins).
-    fn hit_count(&self, article: &FeedArticle) -> usize {
+    fn hit_count(&self, article: &FeedArticle, category: &str) -> usize {
         let title = article.title.to_lowercase();
         let topic = article.topic.to_lowercase();
+        let category = category.to_lowercase();
         let summary = article
             .summary
             .as_deref()
@@ -181,6 +190,7 @@ impl SearchFilter {
         for term in &self.terms {
             total += count_substring(&title, term);
             total += count_substring(&topic, term);
+            total += count_substring(&category, term);
             total += count_substring(&summary, term);
         }
         total
@@ -348,7 +358,8 @@ impl FeedsWidget {
                     .into_iter()
                     .filter(|f| f.default)
                     .map(|f| FeedDefinition {
-                        topic: f.topic,
+                        topic: f.topic.clone(),
+                        category: f.topic,
                         url: f.url,
                     })
                     .collect(),
@@ -360,11 +371,16 @@ impl FeedsWidget {
                 .iter()
                 .map(|f| FeedDefinition {
                     topic: f.topic.clone(),
+                    category: f
+                        .category
+                        .as_deref()
+                        .filter(|category| !category.trim().is_empty())
+                        .unwrap_or(&f.topic)
+                        .to_string(),
                     url: f.url.clone(),
                 })
                 .collect()
         };
-
         let poll_interval = Duration::from_secs(config.poll_interval_secs.max(60));
 
         // Seed articles from the on-disk cache so the first render
@@ -406,6 +422,31 @@ impl FeedsWidget {
             .mark_dirty();
     }
 
+    fn article_category<'a>(&'a self, article: &'a FeedArticle) -> &'a str {
+        if !article.category.is_empty() {
+            return &article.category;
+        }
+        self.feeds
+            .iter()
+            .find(|feed| feed.topic.eq_ignore_ascii_case(&article.topic))
+            .map(|feed| feed.category.as_str())
+            .unwrap_or(&article.topic)
+    }
+
+    fn active_feeds(&self) -> Vec<FeedDefinition> {
+        self.feeds
+            .iter()
+            .filter(|feed| {
+                !self
+                    .config
+                    .disabled_topics
+                    .iter()
+                    .any(|disabled| disabled.eq_ignore_ascii_case(&feed.category))
+            })
+            .cloned()
+            .collect()
+    }
+
     fn is_due(&self) -> bool {
         let st = self.state.lock().expect("feeds state poisoned");
         if st.fetching {
@@ -415,7 +456,8 @@ impl FeedsWidget {
     }
 
     fn spawn_refresh(&self) {
-        if self.feeds.is_empty() {
+        let feeds = self.active_feeds();
+        if feeds.is_empty() {
             return;
         }
         {
@@ -424,7 +466,6 @@ impl FeedsWidget {
             st.poll.mark_attempted();
             st.dirty = true;
         }
-        let feeds = self.feeds.clone();
         let state = self.state.clone();
         let cache = self.cache.clone();
         tokio::spawn(async move {
@@ -464,7 +505,16 @@ impl FeedsWidget {
                     .iter()
                     .enumerate()
                     .filter_map(|(i, a)| {
-                        let n = search.hit_count(a);
+                        let category = self.article_category(a);
+                        if self
+                            .config
+                            .disabled_topics
+                            .iter()
+                            .any(|disabled| disabled.eq_ignore_ascii_case(category))
+                        {
+                            return None;
+                        }
+                        let n = search.hit_count(a, category);
                         if n > 0 {
                             Some((i, n))
                         } else {
@@ -479,12 +529,28 @@ impl FeedsWidget {
             }
         }
         if st.active_tab == ALL_TAB_LABEL {
-            return (0..st.articles.len()).collect();
+            return st
+                .articles
+                .iter()
+                .enumerate()
+                .filter(|(_, article)| {
+                    let category = self.article_category(article);
+                    !self
+                        .config
+                        .disabled_topics
+                        .iter()
+                        .any(|disabled| disabled.eq_ignore_ascii_case(category))
+                })
+                .map(|(index, _)| index)
+                .collect();
         }
         st.articles
             .iter()
             .enumerate()
-            .filter(|(_, a)| a.topic.eq_ignore_ascii_case(&st.active_tab))
+            .filter(|(_, a)| {
+                let category = self.article_category(a);
+                category.eq_ignore_ascii_case(&st.active_tab)
+            })
             .map(|(i, _)| i)
             .collect()
     }
@@ -541,7 +607,18 @@ impl FeedsWidget {
     fn tab_labels(&self) -> Vec<String> {
         let mut out = vec![ALL_TAB_LABEL.to_string()];
         for f in &self.feeds {
-            out.push(f.topic.to_string());
+            if self
+                .config
+                .disabled_topics
+                .iter()
+                .any(|disabled| disabled.eq_ignore_ascii_case(&f.category))
+                || out
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(&f.category))
+            {
+                continue;
+            }
+            out.push(f.category.to_string());
         }
         if let Some(search) = self
             .state
@@ -553,6 +630,22 @@ impl FeedsWidget {
             out.push(format!("{SEARCH_TAB_PREFIX}{}", search.query));
         }
         out
+    }
+
+    fn select_topic(&self, index: usize) {
+        let topics: Vec<String> = self
+            .tab_labels()
+            .into_iter()
+            .filter(|label| label != ALL_TAB_LABEL && !label.starts_with(SEARCH_TAB_PREFIX))
+            .collect();
+        let Some(topic) = topics.get(index) else {
+            return;
+        };
+        let mut state = self.state.lock().expect("feeds state poisoned");
+        state.active_tab = topic.clone();
+        state.selected = 0;
+        state.list_scroll = 0;
+        state.expanded_scroll = 0;
     }
 
     /// `:feeds <terms>` — install or replace the active search filter,
@@ -731,7 +824,7 @@ impl FeedsWidget {
             .map(|&i| {
                 articles
                     .get(i)
-                    .map(|a| article_prefix_width(&a.topic))
+                    .map(|a| article_prefix_width(self.article_category(a)))
                     .unwrap_or(0)
             })
             .collect();
@@ -802,7 +895,8 @@ impl FeedsWidget {
             }
             let is_sel = i == selected;
             let marker = if is_sel { "▶ " } else { "  " };
-            let topic_tag = format!("[{}]", article.topic);
+            let category = self.article_category(article);
+            let topic_tag = format!("[{category}]");
             let line_style = if is_sel {
                 self.theme.text_focused
             } else {
@@ -980,8 +1074,9 @@ impl FeedsWidget {
         }
         lines.push(Line::from(Span::styled(
             format!(
-                "{} · {}",
-                article.topic,
+                "{} · {} · {}",
+                article.source,
+                self.article_category(&article),
                 article.published.format("%b %d, %Y %H:%M UTC")
             ),
             self.theme.text_dim,
@@ -1363,6 +1458,16 @@ impl Widget for FeedsWidget {
                 self.cycle_tab(true);
                 EventResult::Handled
             }
+            KeyCode::Char('1'..='9') => {
+                if let KeyCode::Char(digit) = key.code {
+                    self.select_topic(digit as usize - '1' as usize);
+                }
+                EventResult::Handled
+            }
+            KeyCode::Char('0') => {
+                self.select_topic(9);
+                EventResult::Handled
+            }
             // `e` is the primary expand toggle; Space is the
             // Convention: Enter is the in-place primary action
             // (expand), `o` opens externally. `e` and Space are
@@ -1568,6 +1673,16 @@ impl Widget for FeedsWidget {
         self.theme = replaced.theme;
         self.display_name_cache = replaced.display_name_cache;
         self.shortcut_prefs = replaced.shortcut_prefs;
+        let visible_tabs = self.tab_labels();
+        {
+            let mut state = self.state.lock().expect("feeds state poisoned");
+            if !visible_tabs.contains(&state.active_tab) {
+                state.active_tab = ALL_TAB_LABEL.to_string();
+                state.selected = 0;
+                state.list_scroll = 0;
+                state.expanded_scroll = 0;
+            }
+        }
         // Reset poll interval to the new config's value.
         {
             let mut st = self.state.lock().expect("feeds state poisoned");
@@ -1588,6 +1703,7 @@ impl Widget for FeedsWidget {
         vec![
             ("↑ / ↓ / j / k", "select article"),
             ("← / → / h / l", "switch topic tab"),
+            ("1–0", "jump to a topic"),
             ("Enter / e / Space", "expand / collapse selected article"),
             ("PgUp / PgDn / [ / ]", "scroll the expanded article details"),
             ("click article", "select that article"),

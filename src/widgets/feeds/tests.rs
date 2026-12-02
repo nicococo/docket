@@ -11,6 +11,7 @@ fn article(topic: &str, url: &str, minutes_ago: i64) -> FeedArticle {
         title: url.to_string(),
         url: url.to_string(),
         topic: topic.to_string(),
+        category: topic.to_string(),
         source: "src".to_string(),
         published: chrono::Utc::now() - chrono::Duration::minutes(minutes_ago),
         summary: None,
@@ -200,6 +201,7 @@ fn build_widget_for_expand_tests() -> FeedsWidget {
     let cfg = FeedsConfig {
         feeds: vec![FeedSpec {
             topic: "Test".to_string(),
+            category: None,
             url: "https://example.com/feed".to_string(),
         }],
         ..FeedsConfig::default()
@@ -217,6 +219,7 @@ fn build_widget_for_expand_tests() -> FeedsWidget {
             title: "Test Expand Article Title".to_string(),
             url: "https://example.com/article/1".to_string(),
             topic: "Test".to_string(),
+            category: "Test".to_string(),
             source: "example.com".to_string(),
             published: Utc::now(),
             summary: Some("Test article body.".to_string()),

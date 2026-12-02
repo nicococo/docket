@@ -6,8 +6,14 @@ the `Cargo.toml` `version` field.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-02
+
 ### Added
 
+- **Feed topic groups.** Group sources under AI, Crypto, World News, Music,
+  Markets, Electronic, Hacker, Family, Ideas, Optimising, or custom topics;
+  switch with ←/→ or h/l, jump with 1–9 and 0 for the tenth topic, and hide
+  topics in Settings → Feeds.
 - **Notes list is a tree.** A `>` in a note's title nests it: `Work>TODOs`
   shows as a `TODOs` leaf under a collapsible `Work` group (a note
   titled exactly `Work` becomes the group's own row). In list focus,

@@ -9,7 +9,7 @@ Start docket and press `s` for settings. `Tab` switches settings pages; arrows s
 - **Email:** Gmail uses IMAP at `imap.gmail.com:993` with TLS and a Google app password. Other IMAP providers need their server, username, and app password.
 - **Google Calendar:** add the calendar’s private **Secret address in iCal format** as an ICS source. It is read-only. Keep the URL private. [Google instructions](https://support.google.com/calendar/answer/37648).
 - **CalDAV:** use the server URL, account name, and an app password. Local `calendar.ics` is available by default.
-- **Feeds:** add RSS or Atom URLs in Feeds settings.
+- **Feeds:** add RSS or Atom URLs in Feeds settings and assign a topic category. Starter topics include AI, Crypto, World News, Music, Markets, Electronic, Hacker, Family, Ideas, and Optimising. Use ←/→ to cycle topics, 1–9 to jump to the first nine, and 0 for the tenth; add category names to **Disabled topics** in Settings → Feeds to hide them, and remove a name to show it again.
 
 ## Set up with an agent
 

@@ -288,6 +288,17 @@ impl Settings {
             true,
             false,
         );
+        add(
+            2,
+            "feeds",
+            None,
+            "disabled_topics",
+            "Disabled topics".into(),
+            "Comma-separated topic names to hide; remove a name to show it again.",
+            "",
+            false,
+            true,
+        );
         if let Some(feeds) = doc
             .get("feeds")
             .and_then(|t| t.get("feeds"))
@@ -299,8 +310,19 @@ impl Settings {
                     "feeds",
                     Some(("feeds", i)),
                     "topic",
-                    format!("Feed {} name", i + 1),
-                    "Short tab name. Paste the RSS/Atom feed URL in the next field.",
+                    format!("Feed {} label", i + 1),
+                    "Feed label used if the publisher has no source name.",
+                    "",
+                    false,
+                    false,
+                );
+                add(
+                    2,
+                    "feeds",
+                    Some(("feeds", i)),
+                    "category",
+                    format!("Feed {} topic", i + 1),
+                    "Group this source under a built-in topic or create your own.",
                     "",
                     false,
                     false,
@@ -676,13 +698,19 @@ impl Settings {
         let index = feeds.len();
         let mut table = Table::new();
         table["topic"] = toml_edit::value("");
+        table["category"] = toml_edit::value("");
         table["url"] = toml_edit::value("");
         feeds.push(table);
         for (key, label, description) in [
             (
                 "topic",
-                format!("Feed {} name", index + 1),
-                "Name shown on the feed tab.",
+                format!("Feed {} label", index + 1),
+                "Fallback name when the publisher has no source title.",
+            ),
+            (
+                "category",
+                format!("Feed {} topic", index + 1),
+                "Group this source under a built-in topic or create your own.",
             ),
             (
                 "url",
@@ -704,7 +732,7 @@ impl Settings {
                 secret: false,
             });
         }
-        self.row = self.fields[2].len() - 2;
+        self.row = self.fields[2].len() - 3;
     }
 
     fn add_email_account(&mut self) {
