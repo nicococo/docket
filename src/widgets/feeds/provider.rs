@@ -6,9 +6,8 @@
 //! `news::provider::RssProvider` but extracts hero-image URLs from
 //! `<media:content>` / `<media:thumbnail>` elements (the news
 //! widget's `Article` struct doesn't carry these) and tags each
-//! article with the feed's topic label directly — no keyword
-//! matching. Dow Jones-style sites already group articles by topic
-//! in their RSS structure, so we honor that grouping verbatim.
+//! article with its configured source label and category — no keyword
+//! matching. Docket combines sources by the configured category.
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
@@ -42,7 +41,7 @@ pub struct FeedArticle {
     pub authors: Vec<String>,
 }
 
-/// A single (topic, feed URL) pair the user has activated. Owned
+/// A single named source and category the user has activated. Owned
 /// `String`s — sourced from the per-instance TOML's `[[feeds]]`
 /// blocks at construction time.
 #[derive(Debug, Clone)]

@@ -68,11 +68,10 @@ first_day_of_week = "sunday"
 # local_ics_path = "~/calendar.ics"
 
 [feeds]
-# AI / ML news — a tabbed single-source reader, one tab per feed
-# below. `docket --init` seeds this alongside the fixed feeds pane
-# so there's real content on first launch.
+# RSS and Atom sources grouped into topics. `docket --init` seeds
+# starter sources across several interests so feeds have content on first launch.
 poll_interval_secs = 900
-disabled_topics = []
+enabled_topics = ["AI", "Crypto", "World News", "Music", "Markets", "Electronic", "Hacker", "Family", "Ideas", "Optimising"]
 
 # Preferred Shift+<letter> shortcut keys. First-fit: the app claims
 # the first letter not already taken by another widget.
@@ -82,9 +81,9 @@ shortcuts = ["A", "I"]
 # the always-available kind-level :feeds* commands.
 commands = ["ai"]
 
-# Feeds are grouped into topic tabs. ←/→ or h/l cycles topics; 1–9 jumps
-# to the first nine topics, and 0 jumps to the tenth. Add a name to
-# disabled_topics above to hide a topic.
+# Feeds are grouped by category. The first selector chooses a topic;
+# the second chooses a source inside that topic. `enabled_topics` controls
+# which topics appear and defaults to all configured topics.
 
 [[feeds.feeds]]
 topic = "Research"
@@ -182,6 +181,16 @@ category = "Electronic"
 url = "https://mixmag.net/rss.xml"
 
 [[feeds.feeds]]
+topic = "Synthtopia"
+category = "Electronic"
+url = "https://www.synthtopia.com/feed/"
+
+[[feeds.feeds]]
+topic = "Gearnews"
+category = "Electronic"
+url = "https://www.gearnews.com/feed/"
+
+[[feeds.feeds]]
 topic = "Hacker News"
 category = "Hacker"
 url = "https://news.ycombinator.com/rss"
@@ -190,6 +199,11 @@ url = "https://news.ycombinator.com/rss"
 topic = "Krebs on Security"
 category = "Hacker"
 url = "https://krebsonsecurity.com/feed/"
+
+[[feeds.feeds]]
+topic = "Ars Technica Security"
+category = "Hacker"
+url = "https://arstechnica.com/security/feed/"
 
 [[feeds.feeds]]
 topic = "ScienceDaily: Parenting"
@@ -202,6 +216,11 @@ category = "Family"
 url = "https://www.theguardian.com/lifeandstyle/parents-and-parenting/rss"
 
 [[feeds.feeds]]
+topic = "ScienceDaily: Child Development"
+category = "Family"
+url = "https://www.sciencedaily.com/rss/mind_brain/child_development.xml"
+
+[[feeds.feeds]]
 topic = "Aeon"
 category = "Ideas"
 url = "https://aeon.co/feed.rss"
@@ -212,6 +231,16 @@ category = "Ideas"
 url = "https://fs.blog/feed/"
 
 [[feeds.feeds]]
+topic = "Noema"
+category = "Ideas"
+url = "https://www.noemamag.com/?feed=noemarss"
+
+[[feeds.feeds]]
 topic = "Ness Labs"
 category = "Optimising"
 url = "https://nesslabs.com/feed"
+
+[[feeds.feeds]]
+topic = "Asian Efficiency Podcast"
+category = "Optimising"
+url = "https://www.asianefficiency.com/podcasts/feed/"

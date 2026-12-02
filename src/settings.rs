@@ -53,6 +53,7 @@ pub struct Settings {
     tab: usize,
     row: usize,
     editing: bool,
+    multi_select_cursor: usize,
     saved: bool,
     error: Option<String>,
     herdr_path: PathBuf,
@@ -288,14 +289,29 @@ impl Settings {
             true,
             false,
         );
+        let feed_topics: Vec<String> = feed_topic_choices(&doc)
+            .into_iter()
+            .filter(|topic| {
+                doc.get("feeds")
+                    .and_then(|feeds| feeds.get("disabled_topics"))
+                    .and_then(Item::as_array)
+                    .is_none_or(|disabled| {
+                        !disabled.iter().any(|value| {
+                            value
+                                .as_str()
+                                .is_some_and(|value| value.eq_ignore_ascii_case(topic))
+                        })
+                    })
+            })
+            .collect();
         add(
             2,
             "feeds",
             None,
-            "disabled_topics",
-            "Disabled topics".into(),
-            "Comma-separated topic names to hide; remove a name to show it again.",
-            "",
+            "enabled_topics",
+            "Topics to show".into(),
+            "Press Enter, use ←/→ to choose topics, Space to toggle, then save.",
+            &feed_topics.join(", "),
             false,
             true,
         );
@@ -600,6 +616,7 @@ impl Settings {
             tab: 0,
             row: 0,
             editing: false,
+            multi_select_cursor: 0,
             saved: false,
             error: None,
             herdr_path,
@@ -631,12 +648,115 @@ impl Settings {
                     text.chars()
                         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '_')),
                 );
-            } else {
+            } else if !self.topic_selector_active() {
                 self.fields[self.tab][self.row]
                     .value
                     .extend(text.chars().filter(|c| !c.is_control()));
             }
         }
+    }
+
+    fn topic_selector_active(&self) -> bool {
+        self.tab == 2
+            && self.editing
+            && self.fields[2]
+                .get(self.row)
+                .is_some_and(|field| field.key == "enabled_topics")
+    }
+
+    fn topic_choices(&self) -> Vec<String> {
+        let mut topics = Vec::new();
+        let feeds = self
+            .doc
+            .get("feeds")
+            .and_then(|table| table.get("feeds"))
+            .and_then(Item::as_array_of_tables);
+        let count = feeds.map_or(0, |feeds| feeds.len());
+        for index in 0..count {
+            let value = |key| {
+                self.fields[2]
+                    .iter()
+                    .find(|field| field.array == Some(("feeds", index)) && field.key == key)
+                    .map(|field| field.value.as_str())
+                    .unwrap_or("")
+            };
+            let topic = value("category").trim();
+            let topic = if topic.is_empty() {
+                value("topic").trim()
+            } else {
+                topic
+            };
+            if !topic.is_empty()
+                && !topics
+                    .iter()
+                    .any(|entry: &String| entry.eq_ignore_ascii_case(topic))
+            {
+                topics.push(topic.to_string());
+            }
+        }
+        topics
+    }
+
+    fn toggle_selected_topic(&mut self) {
+        let choices = self.topic_choices();
+        let Some(choice) = choices.get(self.multi_select_cursor).cloned() else {
+            return;
+        };
+        let field = &mut self.fields[2][self.row];
+        let mut selected: Vec<String> = field
+            .value
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .collect();
+        if let Some(index) = selected
+            .iter()
+            .position(|value| value.eq_ignore_ascii_case(&choice))
+        {
+            selected.remove(index);
+        } else {
+            selected.push(choice);
+        }
+        field.value = selected.join(", ");
+    }
+
+    fn topic_selector_description(&self) -> String {
+        if !self.editing {
+            return "Enter to choose topics. New configs show every topic by default.".into();
+        }
+        let selected: Vec<String> = self.fields[2][self.row]
+            .value
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .collect();
+        let options = self
+            .topic_choices()
+            .iter()
+            .enumerate()
+            .map(|(index, topic)| {
+                let check = if selected
+                    .iter()
+                    .any(|value| value.eq_ignore_ascii_case(topic))
+                {
+                    "✓"
+                } else {
+                    " "
+                };
+                format!(
+                    "{}[{check}] {topic}",
+                    if index == self.multi_select_cursor {
+                        ">"
+                    } else {
+                        " "
+                    }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("  ");
+        format!("←/→ choose · Space toggle · Enter done\n{options}")
     }
 
     fn add_calendar_source(&mut self) {
@@ -1125,6 +1245,25 @@ impl Settings {
             },
             (_, KeyCode::Esc) if self.editing => self.editing = false,
             (_, KeyCode::Esc) => return true,
+            (_, KeyCode::Enter) if self.topic_selector_active() => self.editing = false,
+            (_, KeyCode::Enter)
+                if self.tab == 2
+                    && self.fields[2]
+                        .get(self.row)
+                        .is_some_and(|field| field.key == "enabled_topics") =>
+            {
+                self.multi_select_cursor = 0;
+                self.editing = true;
+            }
+            (_, KeyCode::Left) if self.topic_selector_active() => {
+                self.multi_select_cursor = self.multi_select_cursor.saturating_sub(1)
+            }
+            (_, KeyCode::Right) if self.topic_selector_active() => {
+                let count = self.topic_choices().len();
+                self.multi_select_cursor =
+                    (self.multi_select_cursor + 1).min(count.saturating_sub(1));
+            }
+            (_, KeyCode::Char(' ')) if self.topic_selector_active() => self.toggle_selected_topic(),
             (_, KeyCode::Enter) => self.editing = !self.editing,
             (_, KeyCode::Tab) if !self.editing => {
                 self.tab = (self.tab + 1) % TABS.len();
@@ -1146,13 +1285,19 @@ impl Settings {
             (_, KeyCode::Down) if !self.editing => {
                 self.row = (self.row + 1).min(self.fields[self.tab].len().saturating_sub(1))
             }
-            (KeyModifiers::CONTROL, KeyCode::Char('u')) if self.editing => {
+            (KeyModifiers::CONTROL, KeyCode::Char('u'))
+                if self.editing && !self.topic_selector_active() =>
+            {
                 self.fields[self.tab][self.row].value.clear();
             }
-            (_, KeyCode::Backspace) if self.editing => {
+            (_, KeyCode::Backspace) if self.editing && !self.topic_selector_active() => {
                 self.fields[self.tab][self.row].value.pop();
             }
-            (m, KeyCode::Char(c)) if self.editing && (m.is_empty() || m == KeyModifiers::SHIFT) => {
+            (m, KeyCode::Char(c))
+                if self.editing
+                    && !self.topic_selector_active()
+                    && (m.is_empty() || m == KeyModifiers::SHIFT) =>
+            {
                 self.fields[self.tab][self.row].value.push(c)
             }
             _ => {}
@@ -1365,6 +1510,14 @@ impl Settings {
                 }
             }
         }
+        if self.fields[2]
+            .iter()
+            .any(|field| field.key == "enabled_topics" && field.value != field.original)
+        {
+            if let Some(feeds) = doc.get_mut("feeds").and_then(Item::as_table_mut) {
+                feeds.remove("disabled_topics");
+            }
+        }
         let text = doc.to_string();
         let _: crate::config::Config = toml::from_str(&text).context("Invalid settings")?;
         let herdr_changed = self.herdr_bindings != herdr_bindings(&self.herdr_doc);
@@ -1545,6 +1698,8 @@ impl Settings {
         };
         let hint = if theme_tab {
             "↑↓ choose · Enter select / generate / check · ^S save · Esc close"
+        } else if self.topic_selector_active() {
+            "←/→ choose · Space toggle · Enter done · ^S save"
         } else if area.width < 58 && self.editing {
             "Edit · ^U clear · Enter done · ^S save"
         } else if area.width < 58 && !self.editing && !herdr {
@@ -1761,17 +1916,27 @@ impl Settings {
                     } else {
                         Style::default()
                     };
+                    let value = if f.key == "enabled_topics" {
+                        let choices = self.topic_choices();
+                        let selected = f
+                            .value
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|value| !value.is_empty())
+                            .count();
+                        format!("{selected}/{} selected", choices.len())
+                    } else if f.secret {
+                        "*".repeat(f.value.chars().count())
+                    } else if f.value.is_empty() {
+                        "‹ empty ›".into()
+                    } else {
+                        f.value.clone()
+                    };
                     let row = format!(
                         "{} {:<width$} {}",
                         if i == self.row { "▌" } else { " " },
                         f.label,
-                        if f.secret {
-                            "*".repeat(f.value.chars().count())
-                        } else if f.value.is_empty() {
-                            "‹ empty ›".into()
-                        } else {
-                            f.value.clone()
-                        },
+                        value,
                         width = label_width,
                     );
                     Line::from(format!("{row:<width$}", width = inner.width as usize)).style(style)
@@ -1823,20 +1988,26 @@ impl Settings {
         } else {
             &self.theme_status
         };
-        let desc = self.error.as_deref().unwrap_or_else(|| {
-            if theme_tab {
-                theme_desc
-            } else if herdr {
-                herdr_desc
-            } else {
-                self.fields[self.tab]
-                    .get(self.row)
-                    .map(|f| f.description)
-                    .unwrap_or("")
-            }
-        });
+        let desc = if let Some(error) = &self.error {
+            format!("! {error}")
+        } else if theme_tab {
+            theme_desc.to_owned()
+        } else if herdr {
+            herdr_desc.to_owned()
+        } else if self.tab == 2
+            && self.fields[2]
+                .get(self.row)
+                .is_some_and(|field| field.key == "enabled_topics")
+        {
+            self.topic_selector_description()
+        } else {
+            self.fields[self.tab]
+                .get(self.row)
+                .map(|f| f.description.to_owned())
+                .unwrap_or_default()
+        };
         let description = if self.error.is_some() {
-            format!("! {desc}")
+            desc
         } else {
             format!("↳ {desc}")
         };
@@ -1856,6 +2027,32 @@ impl Settings {
             Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
         );
     }
+}
+
+fn feed_topic_choices(doc: &DocumentMut) -> Vec<String> {
+    let mut topics = Vec::new();
+    if let Some(feeds) = doc
+        .get("feeds")
+        .and_then(|table| table.get("feeds"))
+        .and_then(Item::as_array_of_tables)
+    {
+        for feed in feeds {
+            let category = feed
+                .get("category")
+                .and_then(Item::as_str)
+                .filter(|value| !value.trim().is_empty());
+            let topic = category.or_else(|| feed.get("topic").and_then(Item::as_str));
+            if let Some(topic) = topic.filter(|value| !value.trim().is_empty()) {
+                if !topics
+                    .iter()
+                    .any(|existing: &String| existing.eq_ignore_ascii_case(topic))
+                {
+                    topics.push(topic.to_string());
+                }
+            }
+        }
+    }
+    topics
 }
 
 fn herdr_bindings(doc: &DocumentMut) -> Vec<String> {

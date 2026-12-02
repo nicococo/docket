@@ -31,9 +31,14 @@ pub enum Command {
 
 #[derive(Debug, Subcommand)]
 pub enum FeedCommand {
-    /// Add a feed; NAME is shown as its tab label.
-    Add { name: String, url: String },
-    /// Remove the feed with this tab label.
+    /// Add a source; --topic groups it with other feeds (defaults to NAME).
+    Add {
+        name: String,
+        url: String,
+        #[arg(long)]
+        topic: Option<String>,
+    },
+    /// Remove the source with this name.
     Remove { name: String },
 }
 
@@ -99,9 +104,15 @@ pub fn run(command: Command, config: Option<&Path>) -> Result<()> {
     let mut credential_remove: Option<PathBuf> = None;
     let message = match command {
         Command::Feed { command } => match command {
-            FeedCommand::Add { name, url } => {
+            FeedCommand::Add { name, url, topic } => {
                 valid_name(&name)?;
                 valid_url(&url)?;
+                if topic
+                    .as_deref()
+                    .is_some_and(|topic| topic.trim().is_empty() || topic.len() > 64)
+                {
+                    bail!("topic must be 1–64 characters");
+                }
                 let feeds = array_table(&mut doc, "feeds", "feeds");
                 if feeds
                     .iter()
@@ -111,6 +122,9 @@ pub fn run(command: Command, config: Option<&Path>) -> Result<()> {
                 }
                 let mut t = Table::new();
                 t["topic"] = value(name.clone());
+                if let Some(topic) = topic {
+                    t["category"] = value(topic);
+                }
                 t["url"] = value(url);
                 feeds.push(t);
                 format!("Added feed {name}")

@@ -6,6 +6,16 @@ the `Cargo.toml` `version` field.
 
 ## [Unreleased]
 
+### Changed
+
+- **Feed topic navigation.** Topics now group sources into a combined stream,
+  with a source selector below the topic row. `t` cycles topics; `a`/`s`
+  cycle sources. Settings → Feeds uses a multi-select topic picker with all
+  topics selected by default. `docket setup feed add NAME URL --topic TOPIC`
+  adds a source to a topic.
+- **More starter feeds.** Add sources for electronic music, security, family,
+  and ideas topics, and make all configured topics selectable in Settings.
+
 ## [0.5.5] - 2026-12-02
 
 ### Added

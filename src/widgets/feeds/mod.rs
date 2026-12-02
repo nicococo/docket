@@ -2,15 +2,12 @@
 // Copyright (C) 2026 ntrospect0
 // Copyright (C) 2026 nicococo
 
-//! Feeds widget — tabbed single-source RSS reader.
+//! Feeds widget — topic-grouped multi-source RSS reader.
 //!
 //! One widget kind, many instances. Each instance picks a built-in
-//! source preset (`source = "wsj"` / `"barrons"` / `"marketwatch"`)
-//! which supplies the catalogue of `(topic, URL)` pairs, the
-//! default display name and
-//! the preferred shortcut letters. Per-instance TOML can override
-//! the display name and shortcut letters, and selects which topics
-//! become tabs inside the widget.
+//! sources from `[[feeds.feeds]]` config entries. Each source belongs
+//! to a category; the topic row filters the merged stream, and the
+//! source row narrows it to a single feed.
 //!
 //! Framework note: this widget lives entirely under
 //! `src/widgets/feeds/`. The only central edit is the
@@ -84,16 +81,15 @@ pub struct FeedsConfig {
     #[serde(default)]
     pub commands: Vec<String>,
 
-    /// One `[[feeds]]` block per active tab. The runtime catalogue
-    /// is exactly this list — no preset/template lookup. Empty list
-    /// triggers a one-time fallback to the WSJ starter template so a
-    /// fresh install still paints content; the fallback emits a
-    /// warning into the log so the user notices and edits their
-    /// TOML.
+    /// One entry per source. Sources with the same category form a
+    /// topic and are fetched into a merged stream.
     #[serde(default)]
     pub feeds: Vec<FeedSpec>,
 
-    /// Topic names to hide from the tab strip; remove a name to re-enable it.
+    /// Topic names selected for display. Missing means show every topic.
+    #[serde(default)]
+    pub enabled_topics: Option<Vec<String>>,
+    /// Compatibility with earlier configs that stored hidden topics.
     #[serde(default)]
     pub disabled_topics: Vec<String>,
 }
@@ -120,6 +116,7 @@ impl Default for FeedsConfig {
             shortcuts: Vec::new(),
             commands: Vec::new(),
             feeds: Vec::new(),
+            enabled_topics: None,
             disabled_topics: Vec::new(),
         }
     }
@@ -222,9 +219,12 @@ struct FeedsState {
     selected: usize,
     /// First-visible row in the list panel. Auto-adjusted on render.
     list_scroll: usize,
-    /// Currently active topic-filter tab. "All" => no filter; a
+    /// Currently active topic selector. "All" => no topic filter; a
     /// topic label => only show articles tagged with that label.
     active_tab: String,
+    /// Active feed source inside the selected topic. "All sources"
+    /// keeps the topic's merged stream.
+    active_source: String,
     /// True when the user has expanded the selected article. Shows
     /// the article details panel.
     expanded: bool,
@@ -255,6 +255,7 @@ struct FeedsState {
     /// captured at render time so left-click on the tab strip can
     /// route to the corresponding topic filter.
     tab_rects: Vec<(String, u16, u16, u16)>,
+    source_rects: Vec<(String, u16, u16, u16)>,
     /// Active `:feeds <terms>` filter, if any. When set, an extra
     /// `🔎 <query>` tab is appended to the tab bar and articles whose
     /// title/topic/summary contain at least one term surface there,
@@ -273,10 +274,36 @@ struct FeedsState {
 }
 
 const ALL_TAB_LABEL: &str = "All";
+const ALL_SOURCE_LABEL: &str = "All sources";
 /// Prefix for the dynamic search tab built by `:feeds <terms>`. Matches
 /// the news widget's `🔎 <query>` convention so users transferring
 /// muscle memory between the two read the same icon as "search".
 const SEARCH_TAB_PREFIX: &str = "🔎 ";
+
+fn selector_window(labels: &[String], active: usize, width: u16) -> (usize, usize, bool, bool) {
+    let start = active.min(labels.len().saturating_sub(1));
+    let left_hidden = start > 0;
+    let available = usize::from(width);
+    let mut used = if left_hidden { 2 } else { 0 };
+    let mut end = start;
+    for index in start..labels.len() {
+        let label_width = labels[index].chars().count() + 2;
+        let separator = usize::from(index > start) * 2;
+        let right_marker = usize::from(index + 1 < labels.len()) * 2;
+        if index > start && used + separator + label_width + right_marker > available {
+            break;
+        }
+        used += separator + label_width;
+        end = index + 1;
+    }
+    let right_hidden = end < labels.len();
+    (
+        start,
+        end.max(start + 1).min(labels.len()),
+        left_hidden,
+        right_hidden,
+    )
+}
 /// Maximum number of rows a single article's title is allowed to
 /// occupy in the list view. Longer titles get truncated with `…` on
 /// the third line. Anything beyond 3 rows would push too few
@@ -436,15 +463,26 @@ impl FeedsWidget {
     fn active_feeds(&self) -> Vec<FeedDefinition> {
         self.feeds
             .iter()
-            .filter(|feed| {
-                !self
-                    .config
-                    .disabled_topics
-                    .iter()
-                    .any(|disabled| disabled.eq_ignore_ascii_case(&feed.category))
-            })
+            .filter(|feed| self.topic_enabled(&feed.category))
             .cloned()
             .collect()
+    }
+
+    fn topic_enabled(&self, topic: &str) -> bool {
+        (self
+            .config
+            .enabled_topics
+            .as_ref()
+            .is_none_or(|enabled_topics| {
+                enabled_topics
+                    .iter()
+                    .any(|enabled| enabled.eq_ignore_ascii_case(topic))
+            }))
+            && !self
+                .config
+                .disabled_topics
+                .iter()
+                .any(|disabled| disabled.eq_ignore_ascii_case(topic))
     }
 
     fn is_due(&self) -> bool {
@@ -506,12 +544,12 @@ impl FeedsWidget {
                     .enumerate()
                     .filter_map(|(i, a)| {
                         let category = self.article_category(a);
-                        if self
-                            .config
-                            .disabled_topics
-                            .iter()
-                            .any(|disabled| disabled.eq_ignore_ascii_case(category))
-                        {
+                        if !self.topic_enabled(category) {
+                            return None;
+                        }
+                        let source_matches = st.active_source == ALL_SOURCE_LABEL
+                            || a.topic.eq_ignore_ascii_case(&st.active_source);
+                        if !source_matches {
                             return None;
                         }
                         let n = search.hit_count(a, category);
@@ -535,11 +573,9 @@ impl FeedsWidget {
                 .enumerate()
                 .filter(|(_, article)| {
                     let category = self.article_category(article);
-                    !self
-                        .config
-                        .disabled_topics
-                        .iter()
-                        .any(|disabled| disabled.eq_ignore_ascii_case(category))
+                    self.topic_enabled(category)
+                        && (st.active_source == ALL_SOURCE_LABEL
+                            || article.topic.eq_ignore_ascii_case(&st.active_source))
                 })
                 .map(|(index, _)| index)
                 .collect();
@@ -550,6 +586,8 @@ impl FeedsWidget {
             .filter(|(_, a)| {
                 let category = self.article_category(a);
                 category.eq_ignore_ascii_case(&st.active_tab)
+                    && (st.active_source == ALL_SOURCE_LABEL
+                        || a.topic.eq_ignore_ascii_case(&st.active_source))
             })
             .map(|(i, _)| i)
             .collect()
@@ -596,6 +634,7 @@ impl FeedsWidget {
             (cur + n - 1) % n
         };
         st.active_tab = tabs[next].clone();
+        st.active_source = ALL_SOURCE_LABEL.to_string();
         st.selected = 0;
         st.list_scroll = 0;
         st.expanded_scroll = 0;
@@ -607,11 +646,7 @@ impl FeedsWidget {
     fn tab_labels(&self) -> Vec<String> {
         let mut out = vec![ALL_TAB_LABEL.to_string()];
         for f in &self.feeds {
-            if self
-                .config
-                .disabled_topics
-                .iter()
-                .any(|disabled| disabled.eq_ignore_ascii_case(&f.category))
+            if !self.topic_enabled(&f.category)
                 || out
                     .iter()
                     .any(|existing| existing.eq_ignore_ascii_case(&f.category))
@@ -632,6 +667,51 @@ impl FeedsWidget {
         out
     }
 
+    fn source_labels(&self) -> Vec<String> {
+        let active_topic = self
+            .state
+            .lock()
+            .expect("feeds state poisoned")
+            .active_tab
+            .clone();
+        let mut out = vec![ALL_SOURCE_LABEL.to_string()];
+        for feed in &self.feeds {
+            if !self.topic_enabled(&feed.category)
+                || (active_topic != ALL_TAB_LABEL
+                    && !active_topic.starts_with(SEARCH_TAB_PREFIX)
+                    && !feed.category.eq_ignore_ascii_case(&active_topic))
+                || out
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(&feed.topic))
+            {
+                continue;
+            }
+            out.push(feed.topic.clone());
+        }
+        out
+    }
+
+    fn cycle_source(&self, forward: bool) {
+        let sources = self.source_labels();
+        if sources.is_empty() {
+            return;
+        }
+        let mut st = self.state.lock().expect("feeds state poisoned");
+        let cur = sources
+            .iter()
+            .position(|source| source == &st.active_source)
+            .unwrap_or(0);
+        let next = if forward {
+            (cur + 1) % sources.len()
+        } else {
+            (cur + sources.len() - 1) % sources.len()
+        };
+        st.active_source = sources[next].clone();
+        st.selected = 0;
+        st.list_scroll = 0;
+        st.expanded_scroll = 0;
+    }
+
     fn select_topic(&self, index: usize) {
         let topics: Vec<String> = self
             .tab_labels()
@@ -643,6 +723,7 @@ impl FeedsWidget {
         };
         let mut state = self.state.lock().expect("feeds state poisoned");
         state.active_tab = topic.clone();
+        state.active_source = ALL_SOURCE_LABEL.to_string();
         state.selected = 0;
         state.list_scroll = 0;
         state.expanded_scroll = 0;
@@ -662,6 +743,7 @@ impl FeedsWidget {
         let mut st = self.state.lock().expect("feeds state poisoned");
         st.search = Some(filter);
         st.active_tab = tab_label;
+        st.active_source = ALL_SOURCE_LABEL.to_string();
         st.selected = 0;
         st.list_scroll = 0;
         st.expanded = false;
@@ -676,6 +758,7 @@ impl FeedsWidget {
         let mut st = self.state.lock().expect("feeds state poisoned");
         if st.search.take().is_some() {
             st.active_tab = ALL_TAB_LABEL.to_string();
+            st.active_source = ALL_SOURCE_LABEL.to_string();
             st.selected = 0;
             st.list_scroll = 0;
             st.expanded = false;
@@ -752,6 +835,9 @@ impl FeedsWidget {
             .active_tab
             .clone();
         let tabs = self.tab_labels();
+        let active_index = tabs.iter().position(|label| label == &active).unwrap_or(0);
+        let (start, end, left_hidden, right_hidden) =
+            selector_window(&tabs, active_index, area.width);
         let mut spans: Vec<Span> = Vec::with_capacity(tabs.len() * 2);
         let mut hits: Vec<(String, u16, u16, u16)> = Vec::with_capacity(tabs.len());
         // Walk the labels accumulating screen-absolute x offsets so
@@ -759,8 +845,12 @@ impl FeedsWidget {
         // mirror the same `[Label]` + "  " separator rendering the
         // Paragraph below uses.
         let mut x = area.x;
-        for (i, label) in tabs.iter().enumerate() {
-            if i > 0 {
+        if left_hidden {
+            spans.push(Span::styled("‹ ", self.theme.text_dim));
+            x = x.saturating_add(2);
+        }
+        for (i, label) in tabs.iter().enumerate().take(end).skip(start) {
+            if i > start {
                 spans.push(Span::raw("  "));
                 x = x.saturating_add(2);
             }
@@ -775,7 +865,64 @@ impl FeedsWidget {
             hits.push((label.clone(), x, x.saturating_add(width), area.y));
             x = x.saturating_add(width);
         }
+        if right_hidden {
+            spans.push(Span::styled(" ›", self.theme.text_dim));
+        }
         self.state.lock().expect("feeds state poisoned").tab_rects = hits;
+        frame.render_widget(
+            Paragraph::new(Line::from(spans)).alignment(Alignment::Left),
+            area,
+        );
+    }
+
+    fn render_source_tabs(&self, frame: &mut Frame, area: Rect) {
+        let active = self
+            .state
+            .lock()
+            .expect("feeds state poisoned")
+            .active_source
+            .clone();
+        let sources = self.source_labels();
+        let active_index = sources
+            .iter()
+            .position(|source| source == &active)
+            .unwrap_or(0);
+        let (start, end, left_hidden, right_hidden) =
+            selector_window(&sources, active_index, area.width);
+        let mut spans: Vec<Span> = Vec::with_capacity(sources.len() * 2);
+        let mut hits = Vec::with_capacity(sources.len());
+        let mut x = area.x;
+        if left_hidden {
+            spans.push(Span::styled("‹ ", self.theme.text_dim));
+            x = x.saturating_add(2);
+        }
+        for (i, label) in sources.iter().enumerate().take(end).skip(start) {
+            if i > start {
+                spans.push(Span::raw("  "));
+                x = x.saturating_add(2);
+            }
+            let bracketed = if label == ALL_SOURCE_LABEL {
+                format!("[{label}]")
+            } else {
+                format!("({label})")
+            };
+            let width = bracketed.chars().count() as u16;
+            let style = if label == &active {
+                self.theme.text_selected
+            } else {
+                self.theme.text_dim
+            };
+            spans.push(Span::styled(bracketed, style));
+            hits.push((label.clone(), x, x.saturating_add(width), area.y));
+            x = x.saturating_add(width);
+        }
+        if right_hidden {
+            spans.push(Span::styled(" ›", self.theme.text_dim));
+        }
+        self.state
+            .lock()
+            .expect("feeds state poisoned")
+            .source_rects = hits;
         frame.render_widget(
             Paragraph::new(Line::from(spans)).alignment(Alignment::Left),
             area,
@@ -1291,25 +1438,25 @@ impl Widget for FeedsWidget {
             height: inner.height - footer_h,
         };
 
-        // Vertical layout: tab bar (1 row), 1-row blank gutter, then
-        // the list (and optional expanded panel). The gutter
-        // breathes the headline list away from the tab strip so the
-        // top of the widget doesn't feel cramped.
+        // Topic row, source row, breathing space, then merged articles.
         let tab_h: u16 = 1;
+        let source_h: u16 = 1;
         let gap_h: u16 = 1;
-        if body.height < tab_h + gap_h + 1 {
+        if body.height < tab_h + source_h + gap_h + 1 {
             return;
         }
         let body_rows = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
                 Constraint::Length(tab_h),
+                Constraint::Length(source_h),
                 Constraint::Length(gap_h),
                 Constraint::Min(1),
             ])
             .split(body);
         self.render_tabs(frame, body_rows[0]);
-        // body_rows[1] is intentionally left blank.
+        self.render_source_tabs(frame, body_rows[1]);
+        // body_rows[2] is intentionally left blank.
 
         let tier = crate::widgets::ViewTier::from_rect(area);
         let (expanded_stored, expand_user_set) = {
@@ -1330,10 +1477,11 @@ impl Widget for FeedsWidget {
         // matches the smallest width where a 45-col summary + a
         // 40-col list still both feel comfortable.
         const NARROW_VS_WIDE_THRESHOLD: u16 = 80;
-        let prefer_vertical = body_rows[2].width < NARROW_VS_WIDE_THRESHOLD;
-        if expanded && body_rows[2].height >= 8 && prefer_vertical {
-            self.render_expanded_vertical(frame, body_rows[2]);
-        } else if expanded && body_rows[2].height >= 8 {
+        let content = body_rows[3];
+        let prefer_vertical = content.width < NARROW_VS_WIDE_THRESHOLD;
+        if expanded && content.height >= 8 && prefer_vertical {
+            self.render_expanded_vertical(frame, content);
+        } else if expanded && content.height >= 8 {
             // Two-column split with a 1-cell visual gap between the
             // list and the article-details panel so titles in the
             // list don't visually run into the image / summary on
@@ -1341,10 +1489,10 @@ impl Widget for FeedsWidget {
             // but yields whatever's needed to keep the expanded
             // summary at ≥45 columns. On very narrow panels
             // (< ~50 cols) we collapse back to list-only.
-            let usable = body_rows[2].width.saturating_sub(1); // reserve 1 col for the gap
+            let usable = content.width.saturating_sub(1); // reserve 1 col for the gap
             let (list_w, summary_w) = split_list_summary_widths(usable);
             if summary_w == 0 {
-                self.render_list(frame, body_rows[2]);
+                self.render_list(frame, content);
             } else {
                 let cols = Layout::default()
                     .direction(Direction::Horizontal)
@@ -1353,7 +1501,7 @@ impl Widget for FeedsWidget {
                         Constraint::Length(1),
                         Constraint::Length(summary_w),
                     ])
-                    .split(body_rows[2]);
+                    .split(content);
                 self.render_list(frame, cols[0]);
                 // cols[1] is the gap — intentionally left blank.
                 self.render_expanded(frame, cols[2]);
@@ -1375,7 +1523,7 @@ impl Widget for FeedsWidget {
             // the widget's right border (matches the same 1-cell
             // right margin we apply to the list and details panes).
             const TS_RIGHT_BUFFER: u16 = 1;
-            let total = body_rows[2].width;
+            let total = content.width;
             if total >= TS_W + TS_GAP + TS_RIGHT_BUFFER + 12 {
                 let cols = Layout::default()
                     .direction(Direction::Horizontal)
@@ -1385,7 +1533,7 @@ impl Widget for FeedsWidget {
                         Constraint::Length(TS_W),
                         Constraint::Length(TS_RIGHT_BUFFER),
                     ])
-                    .split(body_rows[2]);
+                    .split(content);
                 self.render_list(frame, cols[0]);
                 self.render_timestamps(frame, cols[2]);
                 // cols[3] is the right buffer — intentionally blank.
@@ -1393,7 +1541,7 @@ impl Widget for FeedsWidget {
                 // Too narrow for a separate column — just render
                 // the list and skip the timestamps. Headlines stay
                 // legible.
-                self.render_list(frame, body_rows[2]);
+                self.render_list(frame, content);
             }
             self.state
                 .lock()
@@ -1418,7 +1566,7 @@ impl Widget for FeedsWidget {
                     // clutters the footer.
                     let scroll_hint = if expanded { "[/] scroll · " } else { "" };
                     (
-                        format!("↑/↓ select · ⏎/e expand · {scroll_hint}o open · r refresh"),
+                        format!("↑/↓ select · t topic · s source · ⏎ expand · {scroll_hint}o open · r refresh"),
                         self.theme.text_dim,
                     )
                 }
@@ -1456,6 +1604,18 @@ impl Widget for FeedsWidget {
             }
             KeyCode::Right | KeyCode::Char('l') => {
                 self.cycle_tab(true);
+                EventResult::Handled
+            }
+            KeyCode::Char('t') => {
+                self.cycle_tab(true);
+                EventResult::Handled
+            }
+            KeyCode::Char('s') => {
+                self.cycle_source(true);
+                EventResult::Handled
+            }
+            KeyCode::Char('a') => {
+                self.cycle_source(false);
                 EventResult::Handled
             }
             KeyCode::Char('1'..='9') => {
@@ -1523,13 +1683,14 @@ impl Widget for FeedsWidget {
         use crossterm::event::{MouseButton, MouseEventKind};
         // Snapshot hit-test rects (release the lock before doing
         // anything that re-locks state).
-        let (list_rect, expanded_rect, list_rows, tab_rects) = {
+        let (list_rect, expanded_rect, list_rows, tab_rects, source_rects) = {
             let st = self.state.lock().expect("feeds state poisoned");
             (
                 st.list_rect,
                 st.expanded_rect,
                 st.list_rows.clone(),
                 st.tab_rects.clone(),
+                st.source_rects.clone(),
             )
         };
         let col = mouse.column;
@@ -1586,6 +1747,21 @@ impl Widget for FeedsWidget {
                     let mut st = self.state.lock().expect("feeds state poisoned");
                     if st.active_tab != label {
                         st.active_tab = label;
+                        st.active_source = ALL_SOURCE_LABEL.to_string();
+                        st.selected = 0;
+                        st.list_scroll = 0;
+                        st.expanded_scroll = 0;
+                    }
+                    return EventResult::Handled;
+                }
+                if let Some((label, _, _, _)) = source_rects
+                    .iter()
+                    .find(|(_, x0, x1, y)| row == *y && col >= *x0 && col < *x1)
+                {
+                    let label = label.clone();
+                    let mut st = self.state.lock().expect("feeds state poisoned");
+                    if st.active_source != label {
+                        st.active_source = label;
                         st.selected = 0;
                         st.list_scroll = 0;
                         st.expanded_scroll = 0;
@@ -1674,10 +1850,17 @@ impl Widget for FeedsWidget {
         self.display_name_cache = replaced.display_name_cache;
         self.shortcut_prefs = replaced.shortcut_prefs;
         let visible_tabs = self.tab_labels();
+        let visible_sources = self.source_labels();
         {
             let mut state = self.state.lock().expect("feeds state poisoned");
             if !visible_tabs.contains(&state.active_tab) {
                 state.active_tab = ALL_TAB_LABEL.to_string();
+                state.active_source = ALL_SOURCE_LABEL.to_string();
+                state.selected = 0;
+                state.list_scroll = 0;
+                state.expanded_scroll = 0;
+            } else if !visible_sources.contains(&state.active_source) {
+                state.active_source = ALL_SOURCE_LABEL.to_string();
                 state.selected = 0;
                 state.list_scroll = 0;
                 state.expanded_scroll = 0;
@@ -1702,12 +1885,13 @@ impl Widget for FeedsWidget {
     fn keybindings(&self) -> Vec<(&'static str, &'static str)> {
         vec![
             ("↑ / ↓ / j / k", "select article"),
-            ("← / → / h / l", "switch topic tab"),
-            ("1–0", "jump to a topic"),
+            ("t / ← / →", "switch topic"),
+            ("a / s", "previous / next feed source"),
+            ("1–9, 0", "jump to topic 1–10"),
             ("Enter / e / Space", "expand / collapse selected article"),
             ("PgUp / PgDn / [ / ]", "scroll the expanded article details"),
             ("click article", "select that article"),
-            ("click topic tab", "switch the active topic filter"),
+            ("click topic/source", "select a topic or feed source"),
             ("scroll over list", "navigate selection up / down"),
             ("scroll over details", "scroll article body up / down"),
             ("o", "open article in browser"),
