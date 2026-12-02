@@ -66,7 +66,7 @@
 //! columns read as distinct cards rather than a fused block.
 
 pub mod board;
-mod dispatch;
+pub(crate) mod dispatch;
 pub mod store;
 pub mod tree;
 
@@ -2650,23 +2650,25 @@ impl NotesWidget {
                 return EventResult::Handled;
             }
         };
-        let cwd = match std::env::current_dir() {
-            Ok(cwd) => cwd,
-            Err(err) => {
-                st.set_status(format!("Dispatch failed: {err}"));
-                return EventResult::Handled;
-            }
-        };
+        let notes_dir = store::notes_dir(&self.root, &self.instance);
         st.dispatching = true;
-        st.set_status("Dispatching agent…");
+        st.set_status("Agent running in Herdr; result will be saved here…");
         let state = self.state.clone();
         tokio::spawn(async move {
-            let result = dispatch.launch(&workspace, &cwd).await;
+            let result = dispatch.launch(&workspace, &notes_dir).await;
             let mut st = state.lock().expect("notes state poisoned");
             st.dispatching = false;
             match result {
-                Ok(tab) => {
-                    st.set_status(format!("Dispatched {} in Herdr tab {tab}", dispatch.agent))
+                Ok(path) => {
+                    let active_id = st
+                        .active
+                        .and_then(|i| st.notes.get(i))
+                        .map(|n| n.id.clone());
+                    st.notes = store::load_all(&notes_dir, "main");
+                    st.active = active_id
+                        .and_then(|id| st.notes.iter().position(|n| n.id == id))
+                        .or(if st.notes.is_empty() { None } else { Some(0) });
+                    st.set_status(format!("Agent result saved: {}", path.display()));
                 }
                 Err(err) => {
                     tracing::warn!(error = ?err, "notes: dispatch failed");

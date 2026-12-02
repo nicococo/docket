@@ -378,7 +378,7 @@ impl Settings {
             None,
             "agent",
             "Notes agent".into(),
-            "Herdr agent kind for board tasks (a), e.g. codex or claude.",
+            "Noninteractive board worker (a): codex or claude.",
             "codex",
             false,
             false,
