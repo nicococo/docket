@@ -15,7 +15,7 @@ Docket is a fixed four-pane terminal dashboard for quick check-ins, not a long-t
 ## The panes
 
 - **Calendar** — See today across local, CalDAV, and ICS calendars without leaving the terminal.
-- **Feeds** — Group RSS and Atom sources into topics, then scan each topic’s combined stream or narrow it to one source. Use `t` or ←/→ to cycle topics and `a`/`s` to cycle sources; choose which topics appear in Settings → Feeds. All ten starter topics are shown by default. Updating Docket preserves your feed list; reset to the bundled sources from Settings → Feeds.
+- **Feeds** — Group RSS and Atom sources into topics, then scan each topic’s combined stream or narrow it to one source. Use `t` to cycle topics and ←/→ to cycle sources; choose which topics appear in Settings → Feeds. All starter topics are shown by default. Updating Docket preserves your feed list; reset to the bundled sources from Settings → Feeds.
 - **Notes** — Keep quick Markdown notes and checklists. Board notes render as a Kanban view and remain ordinary Markdown.
 - **Email** — Triage unread mail and messages from the last *N* days: mark read or unread, or delete in bulk.
 

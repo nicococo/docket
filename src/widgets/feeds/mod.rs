@@ -301,22 +301,27 @@ struct FeedsState {
     dirty: bool,
 }
 
-const ALL_TAB_LABEL: &str = "All";
 const ALL_SOURCE_LABEL: &str = "All sources";
 /// Prefix for the dynamic search tab built by `:feeds <terms>`. Matches
 /// the news widget's `🔎 <query>` convention so users transferring
 /// muscle memory between the two read the same icon as "search".
 const SEARCH_TAB_PREFIX: &str = "🔎 ";
 
-fn selector_window(labels: &[String], active: usize, width: u16) -> (usize, usize, bool, bool) {
+fn selector_window(
+    labels: &[String],
+    active: usize,
+    width: u16,
+    label_padding: usize,
+    separator_width: usize,
+) -> (usize, usize, bool, bool) {
     let start = active.min(labels.len().saturating_sub(1));
     let left_hidden = start > 0;
     let available = usize::from(width);
     let mut used = if left_hidden { 2 } else { 0 };
     let mut end = start;
     for index in start..labels.len() {
-        let label_width = labels[index].chars().count() + 2;
-        let separator = usize::from(index > start) * 2;
+        let label_width = labels[index].chars().count() + label_padding;
+        let separator = usize::from(index > start) * separator_width;
         let right_marker = usize::from(index + 1 < labels.len()) * 2;
         if index > start && used + separator + label_width + right_marker > available {
             break;
@@ -427,8 +432,22 @@ impl FeedsWidget {
 
         // Seed articles from the on-disk cache so the first render
         // paints content immediately while the next fetch happens.
+        let initial_topic = feeds
+            .iter()
+            .find(|feed| {
+                config.enabled_topics.as_ref().is_none_or(|topics| {
+                    topics
+                        .iter()
+                        .any(|topic| topic.eq_ignore_ascii_case(&feed.category))
+                }) && !config
+                    .disabled_topics
+                    .iter()
+                    .any(|topic| topic.eq_ignore_ascii_case(&feed.category))
+            })
+            .map(|feed| feed.category.clone())
+            .unwrap_or_default();
         let mut initial_state = FeedsState {
-            active_tab: ALL_TAB_LABEL.to_string(),
+            active_tab: initial_topic,
             poll: crate::polling::PollTracker::new(poll_interval),
             ..Default::default()
         };
@@ -543,8 +562,7 @@ impl FeedsWidget {
         });
     }
 
-    /// Filter `articles` by the active tab — either a topic tab, the
-    /// "All" pseudo-tab, or the dynamic search tab. Returns indices
+    /// Filter `articles` by the active topic or dynamic search tab. Returns indices
     /// into the unfiltered list so selection math stays anchored to
     /// the canonical article identity. The search tab additionally
     /// sorts results by hit count (descending) so the most densely-
@@ -580,20 +598,6 @@ impl FeedsWidget {
                 scored.sort_by(|a, b| b.1.cmp(&a.1));
                 return scored.into_iter().map(|(i, _)| i).collect();
             }
-        }
-        if st.active_tab == ALL_TAB_LABEL {
-            return st
-                .articles
-                .iter()
-                .enumerate()
-                .filter(|(_, article)| {
-                    let category = self.article_category(article);
-                    self.topic_enabled(category)
-                        && (st.active_source == ALL_SOURCE_LABEL
-                            || article.topic.eq_ignore_ascii_case(&st.active_source))
-                })
-                .map(|(index, _)| index)
-                .collect();
         }
         st.articles
             .iter()
@@ -655,11 +659,10 @@ impl FeedsWidget {
         st.expanded_scroll = 0;
     }
 
-    /// Tab labels: "All", then one per
-    /// activated topic, plus a dynamic `🔎 <query>` tab when a
+    /// One tab per activated topic, plus a dynamic `🔎 <query>` tab when a
     /// `:feeds <terms>` search is active.
     fn tab_labels(&self) -> Vec<String> {
-        let mut out = vec![ALL_TAB_LABEL.to_string()];
+        let mut out: Vec<String> = Vec::new();
         for f in &self.feeds {
             if !self.topic_enabled(&f.category)
                 || out
@@ -692,8 +695,7 @@ impl FeedsWidget {
         let mut out = vec![ALL_SOURCE_LABEL.to_string()];
         for feed in &self.feeds {
             if !self.topic_enabled(&feed.category)
-                || (active_topic != ALL_TAB_LABEL
-                    && !active_topic.starts_with(SEARCH_TAB_PREFIX)
+                || (!active_topic.starts_with(SEARCH_TAB_PREFIX)
                     && !feed.category.eq_ignore_ascii_case(&active_topic))
                 || out
                     .iter()
@@ -731,7 +733,7 @@ impl FeedsWidget {
         let topics: Vec<String> = self
             .tab_labels()
             .into_iter()
-            .filter(|label| label != ALL_TAB_LABEL && !label.starts_with(SEARCH_TAB_PREFIX))
+            .filter(|label| !label.starts_with(SEARCH_TAB_PREFIX))
             .collect();
         let Some(topic) = topics.get(index) else {
             return;
@@ -768,11 +770,16 @@ impl FeedsWidget {
     }
 
     /// `x` or bare `:feeds` — drop any active search filter and snap
-    /// back to the "All" tab. No-op when no search was active.
+    /// back to the first available topic. No-op when no search was active.
     fn clear_search(&mut self) {
+        let first_topic = self
+            .tab_labels()
+            .into_iter()
+            .find(|label| !label.starts_with(SEARCH_TAB_PREFIX))
+            .unwrap_or_default();
         let mut st = self.state.lock().expect("feeds state poisoned");
         if st.search.take().is_some() {
-            st.active_tab = ALL_TAB_LABEL.to_string();
+            st.active_tab = first_topic;
             st.active_source = ALL_SOURCE_LABEL.to_string();
             st.selected = 0;
             st.list_scroll = 0;
@@ -852,13 +859,10 @@ impl FeedsWidget {
         let tabs = self.tab_labels();
         let active_index = tabs.iter().position(|label| label == &active).unwrap_or(0);
         let (start, end, left_hidden, right_hidden) =
-            selector_window(&tabs, active_index, area.width);
+            selector_window(&tabs, active_index, area.width, 0, 1);
         let mut spans: Vec<Span> = Vec::with_capacity(tabs.len() * 2);
         let mut hits: Vec<(String, u16, u16, u16)> = Vec::with_capacity(tabs.len());
-        // Walk the labels accumulating screen-absolute x offsets so
-        // we know where each `[Label]` lives for click routing. We
-        // mirror the same `[Label]` + "  " separator rendering the
-        // Paragraph below uses.
+        // Keep the compact topic labels mouse-selectable.
         let mut x = area.x;
         if left_hidden {
             spans.push(Span::styled("‹ ", self.theme.text_dim));
@@ -866,17 +870,16 @@ impl FeedsWidget {
         }
         for (i, label) in tabs.iter().enumerate().take(end).skip(start) {
             if i > start {
-                spans.push(Span::raw("  "));
-                x = x.saturating_add(2);
+                spans.push(Span::raw("/"));
+                x = x.saturating_add(1);
             }
-            let bracketed = format!("[{label}]");
-            let width = bracketed.chars().count() as u16;
+            let width = label.chars().count() as u16;
             let style = if label == &active {
                 self.theme.text_selected
             } else {
                 self.theme.text_dim
             };
-            spans.push(Span::styled(bracketed, style));
+            spans.push(Span::styled(label.as_str(), style));
             hits.push((label.clone(), x, x.saturating_add(width), area.y));
             x = x.saturating_add(width);
         }
@@ -903,7 +906,7 @@ impl FeedsWidget {
             .position(|source| source == &active)
             .unwrap_or(0);
         let (start, end, left_hidden, right_hidden) =
-            selector_window(&sources, active_index, area.width);
+            selector_window(&sources, active_index, area.width, 2, 2);
         let mut spans: Vec<Span> = Vec::with_capacity(sources.len() * 2);
         let mut hits = Vec::with_capacity(sources.len());
         let mut x = area.x;
@@ -1581,7 +1584,7 @@ impl Widget for FeedsWidget {
                     // clutters the footer.
                     let scroll_hint = if expanded { "[/] scroll · " } else { "" };
                     (
-                        format!("↑/↓ select · t topic · s source · ⏎ expand · {scroll_hint}o open · r refresh"),
+                        format!("↑/↓ select · ←/→ source · t topic · ⏎ expand · {scroll_hint}o open · r refresh"),
                         self.theme.text_dim,
                     )
                 }
@@ -1613,24 +1616,16 @@ impl Widget for FeedsWidget {
                 self.move_selection(1);
                 EventResult::Handled
             }
-            KeyCode::Left | KeyCode::Char('h') => {
-                self.cycle_tab(false);
+            KeyCode::Left => {
+                self.cycle_source(false);
                 EventResult::Handled
             }
-            KeyCode::Right | KeyCode::Char('l') => {
-                self.cycle_tab(true);
+            KeyCode::Right => {
+                self.cycle_source(true);
                 EventResult::Handled
             }
             KeyCode::Char('t') => {
                 self.cycle_tab(true);
-                EventResult::Handled
-            }
-            KeyCode::Char('s') => {
-                self.cycle_source(true);
-                EventResult::Handled
-            }
-            KeyCode::Char('a') => {
-                self.cycle_source(false);
                 EventResult::Handled
             }
             KeyCode::Char('1'..='9') => {
@@ -1869,7 +1864,7 @@ impl Widget for FeedsWidget {
         {
             let mut state = self.state.lock().expect("feeds state poisoned");
             if !visible_tabs.contains(&state.active_tab) {
-                state.active_tab = ALL_TAB_LABEL.to_string();
+                state.active_tab = visible_tabs.first().cloned().unwrap_or_default();
                 state.active_source = ALL_SOURCE_LABEL.to_string();
                 state.selected = 0;
                 state.list_scroll = 0;
@@ -1900,8 +1895,8 @@ impl Widget for FeedsWidget {
     fn keybindings(&self) -> Vec<(&'static str, &'static str)> {
         vec![
             ("↑ / ↓ / j / k", "select article"),
-            ("t / ← / →", "switch topic"),
-            ("a / s", "previous / next feed source"),
+            ("t", "switch topic"),
+            ("← / →", "switch feed source"),
             ("1–9, 0", "jump to topic 1–10"),
             ("Enter / e / Space", "expand / collapse selected article"),
             ("PgUp / PgDn / [ / ]", "scroll the expanded article details"),
