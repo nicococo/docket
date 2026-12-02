@@ -101,7 +101,7 @@ impl Dispatch {
         if prompt.len() > MAX_PROMPT_BYTES {
             bail!("Task and linked notes exceed the 48 KiB dispatch limit");
         }
-        let created = run(
+        let created = run_json(
             executable,
             &[
                 "tab",
@@ -346,7 +346,16 @@ async fn run_worker_with(job_path: &Path, agent: Option<&Path>, herdr: &Path) ->
     outcome.map(|_| ())
 }
 
-async fn run(executable: &Path, args: &[&str]) -> Result<Value> {
+async fn run(executable: &Path, args: &[&str]) -> Result<()> {
+    run_output(executable, args).await.map(|_| ())
+}
+
+async fn run_json(executable: &Path, args: &[&str]) -> Result<Value> {
+    let output = run_output(executable, args).await?;
+    serde_json::from_slice(&output).context("Invalid Herdr response")
+}
+
+async fn run_output(executable: &Path, args: &[&str]) -> Result<Vec<u8>> {
     let output = tokio::time::timeout(
         Duration::from_secs(40),
         tokio::process::Command::new(executable)
@@ -369,7 +378,7 @@ async fn run(executable: &Path, args: &[&str]) -> Result<Value> {
                 .collect::<String>()
         );
     }
-    serde_json::from_slice(&output.stdout).context("Invalid Herdr response")
+    Ok(output.stdout)
 }
 
 #[cfg(test)]
@@ -510,7 +519,6 @@ assert (root / 'Agent result test.md').is_file()
 assert not pathlib.Path({work:?}).exists()
 assert sys.argv[1:] == ['tab', 'close', 'w7:t8']
 (root / 'closed').touch()
-print('{{"result": {{}}}}')
 "#,
                 work = work.0.to_str().unwrap()
             ),
@@ -530,6 +538,7 @@ print('{{"result": {{}}}}')
         let saved = std::fs::read_to_string(fixture.0.join("Agent result test.md")).unwrap();
         assert!(saved.contains("A useful result"));
         assert!(saved.contains("Status: Completed"));
+        assert!(!saved.contains("Could not close worker tab"));
         assert!(saved.contains(&job.task));
     }
 
@@ -613,7 +622,6 @@ else:
     (pathlib.Path(job['notes_dir']) / (job['result_id'] + '.md')).write_text('Result')
     import shutil
     shutil.rmtree(path.parent)
-    print('{}')
 "#,
         );
         let dispatch = Dispatch {
@@ -638,6 +646,22 @@ else:
             serde_json::from_slice(&std::fs::read(fixture.0.join("job-copy")).unwrap()).unwrap();
         assert!(sent.prompt.contains("Result destination:"));
     }
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn command_acknowledgements_need_no_json_but_creation_does() {
+        let fixture = WorkDir::create().unwrap();
+        let empty = script(&fixture.0, "empty", "pass");
+        run(&empty, &["pane", "run"]).await.unwrap();
+        assert!(run_json(&empty, &["tab", "create"]).await.is_err());
+        let failed = script(
+            &fixture.0,
+            "failed",
+            "import sys\nprint('submission rejected', file=sys.stderr)\nsys.exit(1)",
+        );
+        let error = run(&failed, &["pane", "run"]).await.unwrap_err();
+        assert!(error.to_string().contains("submission rejected"));
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn save_failure_preserves_reply_and_does_not_close_tab() {

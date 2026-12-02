@@ -347,6 +347,41 @@ struct LinkPreview {
 }
 
 impl NotesState {
+    fn load_dispatch_result(
+        &mut self,
+        notes_dir: &std::path::Path,
+        path: &std::path::Path,
+        source_note_id: Option<&str>,
+    ) {
+        let active_id = self
+            .active
+            .and_then(|i| self.notes.get(i))
+            .map(|note| note.id.clone());
+        let open_result = self.mode == Mode::Normal && active_id.as_deref() == source_note_id;
+        self.notes = store::load_all(notes_dir, "main");
+        let result_id = path.file_stem().and_then(|id| id.to_str());
+        let target = if open_result {
+            result_id
+        } else {
+            active_id.as_deref()
+        };
+        self.active = target
+            .and_then(|id| self.notes.iter().position(|note| note.id == id))
+            .or(if self.notes.is_empty() { None } else { Some(0) });
+        if open_result {
+            self.cursor_row = 0;
+            self.cursor_col = 0;
+            self.content_scroll = 0;
+            self.list_group_sel = None;
+            self.pending = PendingChord::None;
+            self.board_link_preview = None;
+            self.reveal_active();
+            self.list_follow = true;
+            self.focus = SubFocus::Content;
+        }
+        self.set_status("Agent finished; result saved in Notes");
+    }
+
     /// Set a transient status line. Stamped with `Instant::now()` so
     /// render can expire it after [`STATUS_TTL`]. Always prefer this
     /// over assigning to `self.status` directly — the timestamp is
@@ -2653,6 +2688,10 @@ impl NotesWidget {
         let notes_dir = store::notes_dir(&self.root, &self.instance);
         st.dispatching = true;
         st.set_status("Agent running in Herdr; result will be saved here…");
+        let source_note_id = st
+            .active
+            .and_then(|i| st.notes.get(i))
+            .map(|note| note.id.clone());
         let state = self.state.clone();
         tokio::spawn(async move {
             let result = dispatch.launch(&workspace, &notes_dir).await;
@@ -2660,15 +2699,7 @@ impl NotesWidget {
             st.dispatching = false;
             match result {
                 Ok(path) => {
-                    let active_id = st
-                        .active
-                        .and_then(|i| st.notes.get(i))
-                        .map(|n| n.id.clone());
-                    st.notes = store::load_all(&notes_dir, "main");
-                    st.active = active_id
-                        .and_then(|id| st.notes.iter().position(|n| n.id == id))
-                        .or(if st.notes.is_empty() { None } else { Some(0) });
-                    st.set_status(format!("Agent result saved: {}", path.display()));
+                    st.load_dispatch_result(&notes_dir, &path, source_note_id.as_deref());
                 }
                 Err(err) => {
                     tracing::warn!(error = ?err, "notes: dispatch failed");

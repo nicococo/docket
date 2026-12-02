@@ -964,3 +964,48 @@ fn dispatch_snapshot_survives_selection_change_and_ctrl_y_cancels() {
     assert!(st.confirm_dispatch.is_none());
     assert!(!st.dispatching);
 }
+
+#[test]
+fn dispatch_result_opens_after_completion_without_changing_the_board() {
+    let w = make_widget();
+    let mut source = store::Note {
+        id: "Board".into(),
+        body: "Board\n<!-- board -->\n## Todo\n- [ ] Task".into(),
+        modified: std::time::SystemTime::now(),
+    };
+    store::save(&w.root, &w.instance, &mut source).unwrap();
+    let dir = store::notes_dir(&w.root, &w.instance);
+    let mut result = store::Note {
+        id: "Agent result test".into(),
+        body: "Agent result test\n\nStatus: Completed\n\nUseful reply".into(),
+        modified: std::time::SystemTime::now(),
+    };
+    store::save(&dir, "main", &mut result).unwrap();
+    let mut st = w.state.lock().unwrap();
+    st.notes = vec![source.clone()];
+    st.active = Some(0);
+    st.content_scroll = 20;
+    st.list_group_sel = Some("Some group".into());
+    st.load_dispatch_result(&dir, &dir.join("Agent result test.md"), Some(&source.id));
+    assert_eq!(st.notes[st.active.unwrap()].id, result.id);
+    assert_eq!(st.content_scroll, 0);
+    assert!(st.list_group_sel.is_none());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("Board.md")).unwrap(),
+        source.body
+    );
+
+    st.active = st.notes.iter().position(|note| note.id == source.id);
+    st.mode = Mode::Insert;
+    st.cursor_col = 3;
+    st.load_dispatch_result(&dir, &dir.join("Agent result test.md"), Some(&source.id));
+    assert_eq!(st.notes[st.active.unwrap()].id, source.id);
+    assert_eq!(st.mode, Mode::Insert);
+    assert_eq!(st.cursor_col, 3);
+
+    st.mode = Mode::Normal;
+    st.active = st.notes.iter().position(|note| note.id == result.id);
+    st.cursor_row = 2;
+    st.load_dispatch_result(&dir, &dir.join("Agent result test.md"), Some(&source.id));
+    assert_eq!(st.cursor_row, 2);
+}
