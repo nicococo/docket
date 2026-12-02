@@ -314,9 +314,18 @@ fn selector_window(
     label_padding: usize,
     separator_width: usize,
 ) -> (usize, usize, bool, bool) {
+    let available = usize::from(width);
+    let full_width = labels
+        .iter()
+        .map(|label| label.chars().count() + label_padding)
+        .sum::<usize>()
+        .saturating_add(labels.len().saturating_sub(1) * separator_width);
+    if full_width <= available {
+        return (0, labels.len(), false, false);
+    }
+
     let start = active.min(labels.len().saturating_sub(1));
     let left_hidden = start > 0;
-    let available = usize::from(width);
     let mut used = if left_hidden { 2 } else { 0 };
     let mut end = start;
     for index in start..labels.len() {
@@ -870,7 +879,7 @@ impl FeedsWidget {
         }
         for (i, label) in tabs.iter().enumerate().take(end).skip(start) {
             if i > start {
-                spans.push(Span::raw("/"));
+                spans.push(Span::raw("|"));
                 x = x.saturating_add(1);
             }
             let width = label.chars().count() as u16;
@@ -906,7 +915,7 @@ impl FeedsWidget {
             .position(|source| source == &active)
             .unwrap_or(0);
         let (start, end, left_hidden, right_hidden) =
-            selector_window(&sources, active_index, area.width, 2, 2);
+            selector_window(&sources, active_index, area.width, 0, 1);
         let mut spans: Vec<Span> = Vec::with_capacity(sources.len() * 2);
         let mut hits = Vec::with_capacity(sources.len());
         let mut x = area.x;
@@ -916,21 +925,21 @@ impl FeedsWidget {
         }
         for (i, label) in sources.iter().enumerate().take(end).skip(start) {
             if i > start {
-                spans.push(Span::raw("  "));
-                x = x.saturating_add(2);
+                spans.push(Span::raw("|"));
+                x = x.saturating_add(1);
             }
-            let bracketed = if label == ALL_SOURCE_LABEL {
-                format!("[{label}]")
+            let display_label = if label == ALL_SOURCE_LABEL {
+                "all"
             } else {
-                format!("({label})")
+                label.as_str()
             };
-            let width = bracketed.chars().count() as u16;
+            let width = display_label.chars().count() as u16;
             let style = if label == &active {
                 self.theme.text_selected
             } else {
                 self.theme.text_dim
             };
-            spans.push(Span::styled(bracketed, style));
+            spans.push(Span::styled(display_label, style));
             hits.push((label.clone(), x, x.saturating_add(width), area.y));
             x = x.saturating_add(width);
         }
