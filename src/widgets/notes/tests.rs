@@ -864,6 +864,90 @@ fn list_l_expands_then_enters_group() {
 }
 
 #[test]
+fn space_toggles_pure_group_and_preserves_nested_expansion() {
+    let mut w = make_widget();
+    seed_notes(&w, &["Shopping", "Work>Projects>TODOs"]);
+    w.handle_key(key(KeyCode::Char('j')));
+    w.handle_key(key(KeyCode::Char(' ')));
+    w.handle_key(key(KeyCode::Char('j')));
+    assert_eq!(cursor_label(&w), "Projects");
+    w.handle_key(key(KeyCode::Char(' ')));
+    w.handle_key(key(KeyCode::Char('k')));
+    assert_eq!(cursor_label(&w), "Work");
+    w.handle_key(key(KeyCode::Char(' ')));
+    {
+        let st = w.state.lock().unwrap();
+        assert_eq!(st.visible_rows().len(), 2);
+        assert!(st.expanded.contains("Work>Projects"));
+        assert_eq!(st.active, Some(0));
+        assert_eq!(st.focus, SubFocus::List);
+    }
+    w.handle_key(key(KeyCode::Char(' ')));
+    assert_eq!(cursor_label(&w), "Work");
+    w.handle_key(key(KeyCode::Char('j')));
+    w.handle_key(key(KeyCode::Char('j')));
+    assert_eq!(cursor_label(&w), "TODOs");
+}
+
+#[test]
+fn space_toggles_note_with_children_without_opening_content() {
+    let mut w = make_widget();
+    seed_notes(&w, &["Work", "Work>TODOs", "Shopping"]);
+    for expected_rows in [3, 2] {
+        assert_eq!(w.handle_key(key(KeyCode::Char(' '))), EventResult::Handled);
+        let st = w.state.lock().unwrap();
+        assert_eq!(st.visible_rows().len(), expected_rows);
+        assert_eq!(st.active, Some(0));
+        assert_eq!(st.focus, SubFocus::List);
+        assert_eq!(st.selected_row(&st.visible_rows()), Some(0));
+    }
+    w.handle_key(key(KeyCode::Char('j')));
+    assert_eq!(cursor_label(&w), "Shopping");
+}
+
+#[test]
+fn space_on_leaf_or_empty_list_is_a_noop() {
+    let mut w = make_widget();
+    for titles in [vec!["Solo"], vec![]] {
+        seed_notes(&w, &titles);
+        w.handle_key(key(KeyCode::Char(' ')));
+        let st = w.state.lock().unwrap();
+        assert!(st.expanded.is_empty());
+        assert_eq!(st.focus, SubFocus::List);
+    }
+}
+
+#[test]
+fn space_still_inserts_text_and_toggles_board_cards_in_content() {
+    let mut w = make_widget();
+    dispatch_board(&w);
+    w.handle_key(key(KeyCode::Char(' ')));
+    assert!(w.state.lock().unwrap().notes[0].body.contains("- [x]"));
+    w.handle_key(key(KeyCode::Char('i')));
+    let before = w.state.lock().unwrap().notes[0].body.clone();
+    w.handle_key(key(KeyCode::Char(' ')));
+    assert_eq!(w.state.lock().unwrap().notes[0].body, format!("{before} "));
+}
+
+#[test]
+fn tree_markers_render_expanded_collapsed_and_leaf_rows() {
+    let mut w = make_widget();
+    seed_notes(&w, &["Work", "Work>TODOs", "Shopping"]);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(40, 12)).unwrap();
+    for (marker, hidden) in [("▸ Work (1)", true), ("▾ Work", false)] {
+        terminal
+            .draw(|frame| w.render_list(frame, frame.area(), true))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let rendered: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
+        assert!(rendered.contains(marker), "{rendered}");
+        assert!(rendered.contains("· Shopping"), "{rendered}");
+        assert_eq!(rendered.contains("· TODOs"), !hidden, "{rendered}");
+        w.handle_key(key(KeyCode::Char(' ')));
+    }
+}
+
+#[test]
 fn delete_on_group_row_does_not_target_hidden_active_note() {
     let mut w = make_widget();
     seed_notes(&w, &["Work>TODOs"]);

@@ -4,6 +4,14 @@ All notable changes to docket are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions track
 the `Cargo.toml` `version` field.
 
+## [0.5.7] - 2026-12-03
+
+### Added
+
+- **Space toggles note subtrees.** In Notes list focus, press Space on
+  a group or a note with children to collapse or expand its subtree.
+  Triangles show expanded/collapsed state; dots distinguish leaf notes.
+
 ## [0.5.6] - 2026-12-02
 
 ### Fixed

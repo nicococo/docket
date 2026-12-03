@@ -144,10 +144,9 @@ const LIST_CONT_INDENT: &str = "   ";
 const LIST_PREFIX_W: usize = 2;
 const LIST_CONT_W: usize = 3;
 
-/// Expand/collapse markers on tree group rows (see `tree.rs`). Leaf
-/// rows get no marker, so a group's children line up under its label.
 const TREE_EXPANDED: &str = "▾ ";
 const TREE_COLLAPSED: &str = "▸ ";
+const TREE_LEAF: &str = "· ";
 
 /// Cycled per-column accent color in board rendering — same "light,
 /// distinct hues" formula as the calendar widget's per-calendar
@@ -1288,6 +1287,15 @@ impl NotesWidget {
         }
     }
 
+    fn list_toggle(&self) {
+        if let Some((rows, i)) = self.cursor_row() {
+            let row = &rows[i];
+            if row.has_children {
+                self.set_expanded(&row.path, !row.expanded);
+            }
+        }
+    }
+
     /// Enter in the list: toggle a pure group, open a note in the
     /// content pane.
     fn list_enter(&self) {
@@ -1877,6 +1885,7 @@ impl Widget for NotesWidget {
                 "h / l / Enter (list)",
                 "collapse / expand a `Group>Note` group",
             ),
+            ("Space (list)", "toggle selected subtree"),
             ("gg / G", "scroll to top / bottom"),
             ("y", "yank entire note to clipboard"),
             ("Ctrl-A / Ctrl-E", "line start / end (EDIT mode)"),
@@ -2044,7 +2053,7 @@ impl NotesWidget {
             );
             let indent = "  ".repeat(row.depth);
             let marker = match (row.has_children, row.expanded) {
-                (false, _) => "",
+                (false, _) => TREE_LEAF,
                 (true, true) => TREE_EXPANDED,
                 (true, false) => TREE_COLLAPSED,
             };
@@ -3113,6 +3122,11 @@ impl NotesWidget {
                 st.content_scroll = max;
                 EventResult::Handled
             }
+            KeyCode::Char(' ') if st.focus == SubFocus::List => {
+                drop(st);
+                self.list_toggle();
+                EventResult::Handled
+            }
             // List focus: h / l walk the note tree — collapse/expand a
             // group, or step to its parent/first child. `l` on a leaf
             // still hands focus to the content pane.
@@ -3562,10 +3576,10 @@ fn wrap_title_lines(text: &str, first_w: usize, cont_w: usize, max_lines: usize)
     out
 }
 
-/// Cells a tree row's depth indent + group marker take ahead of its
+/// Cells a tree row's depth indent + marker take ahead of its
 /// label, on top of the list's own caret prefix.
 fn tree_row_lead_w(row: &TreeRow) -> usize {
-    row.depth * 2 + if row.has_children { 2 } else { 0 }
+    row.depth * 2 + 2
 }
 
 /// Label as shown in the list — collapsed groups carry a count of the
