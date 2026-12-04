@@ -1093,3 +1093,179 @@ fn dispatch_result_opens_after_completion_without_changing_the_board() {
     st.load_dispatch_result(&dir, &dir.join("Agent result test.md"), Some(&source.id));
     assert_eq!(st.cursor_row, 2);
 }
+
+fn seed_bodies(w: &NotesWidget, bodies: &[&str]) {
+    seed_notes(w, &[]);
+    let mut st = w.state.lock().unwrap();
+    st.notes = bodies
+        .iter()
+        .enumerate()
+        .map(|(i, b)| Note {
+            id: format!("n{i}"),
+            body: b.to_string(),
+            modified: std::time::SystemTime::UNIX_EPOCH,
+        })
+        .collect();
+    st.active = Some(0);
+}
+
+fn render_text(w: &NotesWidget) -> String {
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|f| w.render(f, f.area(), true)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn group_sections_include_collapsed_descendants_in_tree_order() {
+    let notes: Vec<Note> = [
+        "Work>TODOs\nship it",
+        "Other\nx",
+        "Work > A>B\ndeep",
+        "Work>A\nmid",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, b)| Note {
+        id: i.to_string(),
+        body: b.to_string(),
+        modified: std::time::SystemTime::UNIX_EPOCH,
+    })
+    .collect();
+    let sections = group_sections(&notes, "Work");
+    let paths: Vec<&str> = sections.iter().map(|s| s.path.as_str()).collect();
+    assert_eq!(paths, vec!["Work>TODOs", "Work>A", "Work>A>B"]);
+    assert_eq!(sections[0].body, "ship it");
+    assert!(group_sections(&notes, "Other").is_empty());
+}
+
+#[test]
+fn selecting_group_row_shows_combined_read_only_content() {
+    let mut w = make_widget();
+    seed_bodies(
+        &w,
+        &[
+            "Shopping\nmilk",
+            "Work>TODOs\nship it",
+            "Work>Meetings\nstandup",
+        ],
+    );
+    w.handle_key(key(KeyCode::Char('j')));
+    assert_eq!(cursor_label(&w), "Work");
+    let text = render_text(&w);
+    assert!(text.contains("Work>TODOs"), "{text}");
+    assert!(text.contains("ship it"), "{text}");
+    assert!(text.contains("Work>Meetings"), "{text}");
+    assert!(text.contains("standup"), "{text}");
+    assert!(text.contains('\u{2500}'), "divider between notes: {text}");
+    assert!(
+        !text.contains("milk"),
+        "previous note must not show: {text}"
+    );
+    assert!(text.contains("READ-ONLY"), "{text}");
+}
+
+#[test]
+fn group_view_blocks_edit_delete_and_board_toggle() {
+    let mut w = make_widget();
+    seed_bodies(&w, &["Shopping\nmilk", "Work>TODOs\nship it"]);
+    w.handle_key(key(KeyCode::Char('j')));
+    for focus in [SubFocus::List, SubFocus::Content] {
+        w.state.lock().unwrap().focus = focus;
+        for c in ['i', 'd', '-', 't'] {
+            w.handle_key(key(KeyCode::Char(c)));
+        }
+        let st = w.state.lock().unwrap();
+        assert_eq!(st.mode, Mode::Normal);
+        assert!(st.confirm_delete.is_none());
+        assert_eq!(st.notes[0].body, "Shopping\nmilk");
+    }
+}
+
+#[test]
+fn group_view_scrolls_and_leaving_it_restores_single_note() {
+    let mut w = make_widget();
+    let long: String = (0..80).map(|i| format!("line {i}\n")).collect();
+    let body = format!("Work>Log\n{long}");
+    seed_bodies(&w, &["Shopping\nmilk", &body]);
+    w.handle_key(key(KeyCode::Char('j')));
+    render_text(&w);
+    w.state.lock().unwrap().focus = SubFocus::Content;
+    w.handle_key(key(KeyCode::Char('j')));
+    assert_eq!(w.state.lock().unwrap().content_scroll, 1);
+    w.state.lock().unwrap().focus = SubFocus::List;
+    w.handle_key(key(KeyCode::Char('k')));
+    let text = render_text(&w);
+    assert!(text.contains("milk"), "{text}");
+    assert!(!text.contains("READ-ONLY"), "{text}");
+}
+
+#[test]
+fn entering_group_view_from_edit_mode_drops_to_view() {
+    let w = make_widget();
+    seed_bodies(&w, &["Shopping\nmilk", "Work>TODOs\nship it"]);
+    w.state.lock().unwrap().mode = Mode::Insert;
+    w.click_row(1);
+    assert_eq!(w.state.lock().unwrap().mode, Mode::Normal);
+}
+
+#[test]
+fn board_links_resolve_exact_note_then_group_then_missing() {
+    let notes: Vec<Note> = [
+        "Work\nown body",
+        "Work>TODOs\nship it",
+        "Proj>Spec\nspec body",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, b)| Note {
+        id: i.to_string(),
+        body: b.to_string(),
+        modified: std::time::SystemTime::UNIX_EPOCH,
+    })
+    .collect();
+    assert_eq!(
+        resolve_link(&notes, "Work"),
+        LinkTarget::Note("Work\nown body".into())
+    );
+    match resolve_link(&notes, "Proj") {
+        LinkTarget::Group(sections) => {
+            assert_eq!(sections.len(), 1);
+            assert_eq!(sections[0].path, "Proj>Spec");
+            assert_eq!(sections[0].body, "spec body");
+        }
+        other => panic!("expected group, got {other:?}"),
+    }
+    assert_eq!(resolve_link(&notes, "Nope"), LinkTarget::Missing);
+}
+
+#[test]
+fn board_link_preview_renders_combined_group_content() {
+    let mut w = make_widget();
+    seed_bodies(
+        &w,
+        &[
+            "Plans\n<!-- board -->\n## Todo\n- [ ] See [[Proj]] and [[Gone]]",
+            "Proj>Spec\nspec body",
+            "Proj>Notes\nnotes body",
+        ],
+    );
+    {
+        let mut st = w.state.lock().unwrap();
+        st.focus = SubFocus::Content;
+    }
+    w.handle_key(key(KeyCode::Char('e')));
+    let text = render_text(&w);
+    assert!(text.contains("[[Proj]]"), "{text}");
+    assert!(text.contains("Proj>Spec"), "{text}");
+    assert!(text.contains("spec body"), "{text}");
+    assert!(text.contains("notes body"), "{text}");
+    assert!(text.contains("(note not found)"), "{text}");
+}

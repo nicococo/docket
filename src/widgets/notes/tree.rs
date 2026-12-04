@@ -77,6 +77,47 @@ impl Node {
 /// Flatten `notes` into the rows currently visible given which group
 /// paths are `expanded`.
 pub fn visible_rows(notes: &[Note], expanded: &HashSet<String>) -> Vec<TreeRow> {
+    let root = build(notes);
+    let mut out = Vec::new();
+    flatten(&root.children, 0, expanded, &mut out);
+    out
+}
+
+/// Title normalized to its tree path — `Work > TODOs` becomes
+/// `Work>TODOs`.
+pub fn normalize(title: &str) -> String {
+    segments(title).join(&SEPARATOR.to_string())
+}
+
+/// Indices of every note nested anywhere below the group at `path`
+/// (normalized or not), in tree order. Excludes a note whose own
+/// title is `path`. Empty when no such group exists.
+pub fn descendant_notes(notes: &[Note], path: &str) -> Vec<usize> {
+    let path = normalize(path);
+    let root = build(notes);
+    let mut out = Vec::new();
+    collect_group(&root.children, &path, &mut out);
+    out
+}
+
+fn collect_group(nodes: &[Node], path: &str, out: &mut Vec<usize>) {
+    for n in nodes {
+        if n.path == path {
+            collect_notes(&n.children, out);
+        } else if path.starts_with(&format!("{}{SEPARATOR}", n.path)) {
+            collect_group(&n.children, path, out);
+        }
+    }
+}
+
+fn collect_notes(nodes: &[Node], out: &mut Vec<usize>) {
+    for n in nodes {
+        out.extend(n.note);
+        collect_notes(&n.children, out);
+    }
+}
+
+fn build(notes: &[Note]) -> Node {
     let mut root = Node::default();
     for (idx, note) in notes.iter().enumerate() {
         let segs = segments(note.display_name());
@@ -107,9 +148,7 @@ pub fn visible_rows(notes: &[Note], expanded: &HashSet<String>) -> Vec<TreeRow> 
             }
         }
     }
-    let mut out = Vec::new();
-    flatten(&root.children, 0, expanded, &mut out);
-    out
+    root
 }
 
 fn flatten(nodes: &[Node], depth: usize, expanded: &HashSet<String>, out: &mut Vec<TreeRow>) {
@@ -226,5 +265,20 @@ mod tests {
         assert_eq!(parent_row(&both, 2), Some(1));
         assert_eq!(parent_row(&both, 1), Some(0));
         assert_eq!(parent_row(&both, 0), None);
+    }
+
+    #[test]
+    fn descendants_follow_tree_order_and_ignore_collapse() {
+        let notes = vec![
+            note("Work>TODOs"),
+            note("Shopping"),
+            note("Work>Meetings>Mon"),
+            note("Work"),
+            note("Work>Meetings"),
+        ];
+        assert_eq!(descendant_notes(&notes, "Work"), vec![0, 4, 2]);
+        assert_eq!(descendant_notes(&notes, "Work > Meetings"), vec![2]);
+        assert!(descendant_notes(&notes, "Shopping").is_empty());
+        assert!(descendant_notes(&notes, "Nope").is_empty());
     }
 }

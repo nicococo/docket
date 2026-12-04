@@ -65,6 +65,8 @@ Notes are plain Markdown under the notes folder configured in Settings (`~/.conf
 
 In Notes list focus, press `Space` to collapse or expand the selected subtree. `▾` marks an expanded parent, `▸` a collapsed parent, and `·` a leaf note. `j`/`k` move through visible rows; `h`/`l` move to a parent or child and collapse or expand groups.
 
+Selecting a group that has no note of its own shows the content of every note below it, including collapsed branches, in tree order. Each note starts with its full path as a heading, and a divider separates notes. This combined view is read-only: scroll it with `j`/`k` in content focus, copy it with `y`, and select a note to edit or delete it. On a board, `e`/`Enter` on a card linking `[[Work]]` opens the same combined view when no note is titled exactly `Work`; an exact title match still opens that one note.
+
 For a one-time move between computers already connected in Herdr, choose **Copy setup** in Docket Settings → Herdr, or run `docket transfer send <machine-label>`. Docket copies its config, private credential files, calendar file, and Markdown notes over SSH. If destination data exists, Settings asks before replacing it; the CLI flag `--overwrite` confirms explicitly. The copy is one-way. Review the destination config if you use custom file paths.
 
 Agents can use `docket agent notes list|read|add` for shared notes. Use scoped memory for agent knowledge:
