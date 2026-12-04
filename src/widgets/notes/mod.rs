@@ -337,12 +337,102 @@ impl TransientStatus {
 }
 
 /// Resolved `[[wikilink]]` targets for the board card the preview
-/// modal was opened on. `None` bodies are links that don't match any
-/// existing note's title — rendered as "not found" rather than
-/// silently dropped.
+/// modal was opened on.
 struct LinkPreview {
-    entries: Vec<(String, Option<String>)>,
+    entries: Vec<(String, LinkTarget)>,
     scroll: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LinkTarget {
+    Note(String),
+    /// A tree group with no note of its own — see [`group_sections`].
+    Group(Vec<GroupSection>),
+    /// Rendered as "not found" rather than silently dropped.
+    Missing,
+}
+
+/// One note inside a combined group view: its full tree path and its
+/// body without the title line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GroupSection {
+    path: String,
+    body: String,
+}
+
+/// Every note below the group at `path`, in tree order (collapsed
+/// branches included).
+fn group_sections(notes: &[Note], path: &str) -> Vec<GroupSection> {
+    tree::descendant_notes(notes, path)
+        .into_iter()
+        .map(|i| {
+            let note = &notes[i];
+            let body = note.body.split_once('\n').map_or("", |(_, rest)| rest);
+            GroupSection {
+                path: tree::normalize(note.display_name()),
+                body: body.trim_end().to_string(),
+            }
+        })
+        .collect()
+}
+
+/// Exact title match first, then a group with that path.
+fn resolve_link(notes: &[Note], name: &str) -> LinkTarget {
+    if let Some(note) = notes.iter().find(|n| n.display_name() == name) {
+        return LinkTarget::Note(note.body.clone());
+    }
+    let sections = group_sections(notes, name);
+    if sections.is_empty() {
+        LinkTarget::Missing
+    } else {
+        LinkTarget::Group(sections)
+    }
+}
+
+const GROUP_DIVIDER: char = '\u{2500}';
+
+/// Plain-text form of a combined group view, for the clipboard.
+fn group_sections_text(sections: &[GroupSection]) -> String {
+    let divider: String = std::iter::repeat_n(GROUP_DIVIDER, 40).collect();
+    sections
+        .iter()
+        .map(|s| format!("# {}\n\n{}", s.path, s.body))
+        .collect::<Vec<_>>()
+        .join(&format!("\n\n{divider}\n\n"))
+}
+
+/// Word-wrapped lines for a combined group view: each note's path as
+/// a heading, a full-width divider between notes.
+fn group_section_lines(
+    sections: &[GroupSection],
+    width: usize,
+    heading: Style,
+    body: Style,
+    divider: Style,
+) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    for (i, section) in sections.iter().enumerate() {
+        if i > 0 {
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                std::iter::repeat_n(GROUP_DIVIDER, width.max(1)).collect::<String>(),
+                divider,
+            )));
+            lines.push(Line::from(""));
+        }
+        for wrap in word_wrap(&section.path, width, width) {
+            lines.push(Line::from(Span::styled(wrap.text, heading)));
+        }
+        if !section.body.trim().is_empty() {
+            lines.push(Line::from(""));
+        }
+        for raw_line in section.body.trim_start_matches('\n').split('\n') {
+            for wrap in word_wrap(raw_line, width, width) {
+                lines.push(Line::from(Span::styled(wrap.text, body)));
+            }
+        }
+    }
+    lines
 }
 
 impl NotesState {
@@ -425,6 +515,13 @@ impl Default for NotesState {
 impl NotesState {
     fn visible_rows(&self) -> Vec<TreeRow> {
         tree::visible_rows(&self.notes, &self.expanded)
+    }
+
+    /// The combined, read-only content shown while the list cursor
+    /// sits on a group row without a note of its own.
+    fn group_view(&self) -> Option<Vec<GroupSection>> {
+        let path = self.list_group_sel.as_ref()?;
+        Some(group_sections(&self.notes, path))
     }
 
     /// Visible row index the list cursor is on, if that row is visible.
@@ -732,11 +829,15 @@ impl NotesWidget {
 
     fn yank_active(&self) {
         let mut st = self.state.lock().expect("notes state poisoned");
-        let Some(active) = st.active else { return };
-        let Some(note) = st.notes.get(active) else {
-            return;
+        let text = if let Some(sections) = st.group_view() {
+            group_sections_text(&sections)
+        } else {
+            let Some(note) = st.active.and_then(|i| st.notes.get(i)) else {
+                return;
+            };
+            note.body.clone()
         };
-        match crate::clipboard::copy(&note.body) {
+        match crate::clipboard::copy(&text) {
             Ok(()) => st.set_status("Copied to clipboard"),
             Err(err) => st.set_status(format!("Copy failed: {err}")),
         }
@@ -1212,8 +1313,13 @@ impl NotesWidget {
             Some(idx) => self.select_note(idx),
             None => {
                 let mut st = self.state.lock().expect("notes state poisoned");
+                if st.list_group_sel.as_deref() != Some(row.path.as_str()) {
+                    st.content_scroll = 0;
+                }
                 st.list_group_sel = Some(row.path.clone());
                 st.list_follow = true;
+                st.mode = Mode::Normal;
+                st.pending = PendingChord::None;
             }
         }
     }
@@ -1688,7 +1794,7 @@ impl Widget for NotesWidget {
             && mouse.row == outer.y
         {
             let st = self.state.lock().expect("notes state poisoned");
-            let has_active = st.active.is_some();
+            let has_active = st.active.is_some() || st.list_group_sel.is_some();
             let meta = self.derive_title_metadata(&st);
             drop(st);
             if has_active {
@@ -1886,6 +1992,10 @@ impl Widget for NotesWidget {
                 "collapse / expand a `Group>Note` group",
             ),
             ("Space (list)", "toggle selected subtree"),
+            (
+                "e (list)",
+                "focus content; on a group, read its combined notes",
+            ),
             ("gg / G", "scroll to top / bottom"),
             ("y", "yank entire note to clipboard"),
             ("Ctrl-A / Ctrl-E", "line start / end (EDIT mode)"),
@@ -1936,6 +2046,14 @@ impl NotesWidget {
             if !status.is_expired() {
                 return Some(status.text.clone());
             }
+        }
+        if let Some(path) = &st.list_group_sel {
+            let count = tree::descendant_notes(&st.notes, path).len();
+            let noun = if count == 1 { "note" } else { "notes" };
+            return Some(format!(
+                "{} · {count} {noun} · READ-ONLY · ⧉ y",
+                truncate_for_meta(path, 28)
+            ));
         }
         let active_label = match st.active.and_then(|i| st.notes.get(i)) {
             Some(n) => {
@@ -2117,10 +2235,12 @@ impl NotesWidget {
             for _ in 0..footer_rows.saturating_sub(1) {
                 footer_lines.push(Line::from(""));
             }
-            footer_lines.push(Line::from(Span::styled(
-                "  n new note  ·  d delete",
-                self.theme.text_dim,
-            )));
+            let footer = if st.list_group_sel.is_some() {
+                "  e read group  ·  n new"
+            } else {
+                "  n new note  ·  d delete"
+            };
+            footer_lines.push(Line::from(Span::styled(footer, self.theme.text_dim)));
             frame.render_widget(Paragraph::new(footer_lines), footer_rect);
         }
         // Divider column — always rendered. Pure visual separator
@@ -2373,6 +2493,11 @@ impl NotesWidget {
         // mode used to leave the cursor stranded off-screen).
         let mut st = self.state.lock().expect("notes state poisoned");
         let content_focused = widget_focused && st.focus == SubFocus::Content;
+        if let Some(sections) = st.group_view() {
+            drop(st);
+            self.render_group_content(frame, area, &sections, content_focused);
+            return;
+        }
         let body = match st.active.and_then(|i| st.notes.get(i)) {
             Some(n) => n.body.clone(),
             None => String::new(),
@@ -2585,64 +2710,188 @@ impl NotesWidget {
         // fraction; thumb top moves proportionally to scroll within
         // max_scroll. When the note fits, the bar fills the column
         // as "you can see everything."
-        if scrollbar_w > 0 && body_height > 0 {
-            let viewport = body_height as usize;
-            let total = visual.len().max(viewport);
-            let thumb_h = if total > viewport {
-                ((viewport * viewport) / total).max(1)
-            } else {
-                viewport
-            };
-            let track_span = viewport.saturating_sub(thumb_h);
-            let thumb_top = if max_scroll > 0 {
-                (track_span * scroll) / max_scroll as usize
-            } else {
-                0
-            };
-            let thumb_style = if content_focused {
-                self.theme.text_plain
-            } else {
-                self.theme.text_dim
-            };
-            let track_style = self.theme.text_dim;
-            let mut bar_lines: Vec<Line<'_>> = Vec::with_capacity(viewport);
-            for i in 0..viewport {
-                let in_thumb = i >= thumb_top && i < thumb_top + thumb_h;
-                let (glyph, style) = if in_thumb {
-                    ("█", thumb_style)
-                } else {
-                    ("│", track_style)
-                };
-                bar_lines.push(Line::from(Span::styled(glyph.to_string(), style)));
-            }
-            let scrollbar_rect = Rect {
-                x: area.x + area.width - scrollbar_w,
-                y: area.y,
-                width: scrollbar_w,
-                height: body_height,
-            };
-            frame.render_widget(Paragraph::new(bar_lines), scrollbar_rect);
-        }
+        self.render_content_scrollbar(
+            frame,
+            area,
+            body_height,
+            visual.len(),
+            scroll,
+            max_scroll,
+            content_focused,
+        );
 
-        // Mode/focus hint footer. Skipped entirely when there's no room.
-        if footer_rows > 0 {
-            let hint = content_footer_hint(mode, content_focused);
-            let footer_rect = Rect {
-                x: area.x,
-                y: area.y + body_height,
-                width: area.width,
-                height: footer_rows,
-            };
-            let mut lines: Vec<Line<'static>> = Vec::with_capacity(footer_rows as usize);
-            for _ in 0..footer_rows.saturating_sub(1) {
-                lines.push(Line::from(""));
-            }
-            lines.push(Line::from(Span::styled(
-                hint.to_string(),
+        let hint = content_footer_hint(mode, content_focused);
+        self.render_content_footer(frame, area, body_height, footer_rows, hint);
+    }
+
+    /// Read-only combined view of every note below the selected
+    /// group (see [`group_sections`]). Scrolls with the same
+    /// `content_scroll` as a note body; there is no cursor.
+    fn render_group_content(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        sections: &[GroupSection],
+        content_focused: bool,
+    ) {
+        let scrollbar_w = CONTENT_SCROLLBAR_WIDTH.min(area.width);
+        let gutter_w = if area.width > scrollbar_w {
+            SCROLLBAR_GUTTER.min(area.width - scrollbar_w)
+        } else {
+            0
+        };
+        let text_w = area
+            .width
+            .saturating_sub(scrollbar_w)
+            .saturating_sub(gutter_w);
+        let footer_rows = CONTENT_FOOTER_ROWS.min(area.height);
+        let body_height = area.height.saturating_sub(footer_rows);
+
+        let body_style = if content_focused {
+            self.theme.text_plain
+        } else {
+            self.theme.text_dim
+        };
+        let lines = if sections.is_empty() {
+            vec![Line::from(Span::styled(
+                "  No notes in this group.",
                 self.theme.text_dim,
-            )));
-            frame.render_widget(Paragraph::new(lines), footer_rect);
+            ))]
+        } else {
+            group_section_lines(
+                sections,
+                text_w as usize,
+                self.theme.text_focused,
+                body_style,
+                self.theme.text_dim,
+            )
+        };
+
+        let max_scroll = (lines.len() as u16).saturating_sub(body_height);
+        *self.last_max_content_scroll.lock().unwrap() = max_scroll;
+        let scroll = {
+            let st = self.state.lock().expect("notes state poisoned");
+            st.content_scroll.min(max_scroll) as usize
+        };
+        let total = lines.len();
+        let visible: Vec<Line<'static>> = lines
+            .into_iter()
+            .skip(scroll)
+            .take(body_height as usize)
+            .collect();
+        frame.render_widget(
+            Paragraph::new(visible),
+            Rect {
+                width: text_w,
+                height: body_height,
+                ..area
+            },
+        );
+        self.render_content_scrollbar(
+            frame,
+            area,
+            body_height,
+            total,
+            scroll,
+            max_scroll,
+            content_focused,
+        );
+        let hint = if content_focused {
+            "  READ-ONLY group · j/k scroll · h list · y copy all"
+        } else {
+            "  READ-ONLY group · e to read · y copy all"
+        };
+        self.render_content_footer(frame, area, body_height, footer_rows, hint);
+    }
+
+    /// Right-edge scroll indicator. Always painted (even when the
+    /// content fits in the pane) so the body's right column stays
+    /// stable — no reflow the first time a note grows past the
+    /// viewport. Thumb height is proportional to the visible
+    /// fraction; thumb top moves proportionally to scroll within
+    /// max_scroll. When the content fits, the bar fills the column
+    /// as "you can see everything."
+    #[allow(clippy::too_many_arguments)]
+    fn render_content_scrollbar(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        body_height: u16,
+        total_rows: usize,
+        scroll: usize,
+        max_scroll: u16,
+        content_focused: bool,
+    ) {
+        let scrollbar_w = CONTENT_SCROLLBAR_WIDTH.min(area.width);
+        if scrollbar_w == 0 || body_height == 0 {
+            return;
         }
+        let viewport = body_height as usize;
+        let total = total_rows.max(viewport);
+        let thumb_h = if total > viewport {
+            ((viewport * viewport) / total).max(1)
+        } else {
+            viewport
+        };
+        let track_span = viewport.saturating_sub(thumb_h);
+        let thumb_top = if max_scroll > 0 {
+            (track_span * scroll) / max_scroll as usize
+        } else {
+            0
+        };
+        let thumb_style = if content_focused {
+            self.theme.text_plain
+        } else {
+            self.theme.text_dim
+        };
+        let track_style = self.theme.text_dim;
+        let mut bar_lines: Vec<Line<'_>> = Vec::with_capacity(viewport);
+        for i in 0..viewport {
+            let in_thumb = i >= thumb_top && i < thumb_top + thumb_h;
+            let (glyph, style) = if in_thumb {
+                ("█", thumb_style)
+            } else {
+                ("│", track_style)
+            };
+            bar_lines.push(Line::from(Span::styled(glyph.to_string(), style)));
+        }
+        let scrollbar_rect = Rect {
+            x: area.x + area.width - scrollbar_w,
+            y: area.y,
+            width: scrollbar_w,
+            height: body_height,
+        };
+        frame.render_widget(Paragraph::new(bar_lines), scrollbar_rect);
+    }
+
+    /// Mode/focus hint in the content pane's bottom row. Skipped
+    /// entirely when there's no room.
+    fn render_content_footer(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        body_height: u16,
+        footer_rows: u16,
+        hint: &str,
+    ) {
+        if footer_rows == 0 {
+            return;
+        }
+        let footer_rect = Rect {
+            x: area.x,
+            y: area.y + body_height,
+            width: area.width,
+            height: footer_rows,
+        };
+        let mut lines: Vec<Line<'static>> = Vec::with_capacity(footer_rows as usize);
+        for _ in 0..footer_rows.saturating_sub(1) {
+            lines.push(Line::from(""));
+        }
+        lines.push(Line::from(Span::styled(
+            hint.to_string(),
+            self.theme.text_dim,
+        )));
+        frame.render_widget(Paragraph::new(lines), footer_rect);
     }
 
     fn ask_dispatch(&self) {
@@ -2790,7 +3039,7 @@ impl NotesWidget {
         let text_w = inner.width as usize;
 
         let mut lines: Vec<Line<'static>> = Vec::new();
-        for (i, (name, body)) in entries.iter().enumerate() {
+        for (i, (name, target)) in entries.iter().enumerate() {
             if i > 0 {
                 lines.push(Line::from(""));
             }
@@ -2798,15 +3047,25 @@ impl NotesWidget {
                 format!("[[{name}]]"),
                 self.theme.text_focused,
             )));
-            match body {
-                Some(text) => {
+            match target {
+                LinkTarget::Note(text) => {
                     for raw_line in text.lines() {
                         for wrap in word_wrap(raw_line, text_w, text_w) {
                             lines.push(Line::from(Span::styled(wrap.text, self.theme.text_plain)));
                         }
                     }
                 }
-                None => {
+                LinkTarget::Group(sections) => {
+                    lines.push(Line::from(""));
+                    lines.extend(group_section_lines(
+                        sections,
+                        text_w,
+                        self.theme.text_brilliant,
+                        self.theme.text_plain,
+                        self.theme.text_dim,
+                    ));
+                }
+                LinkTarget::Missing => {
                     lines.push(Line::from(Span::styled(
                         "  (note not found)",
                         self.theme.text_dim,
@@ -2905,12 +3164,8 @@ impl NotesWidget {
         let entries = links
             .into_iter()
             .map(|name| {
-                let body = st
-                    .notes
-                    .iter()
-                    .find(|n| n.display_name() == name)
-                    .map(|n| n.body.clone());
-                (name, body)
+                let target = resolve_link(&st.notes, &name);
+                (name, target)
             })
             .collect();
         st.board_link_preview = Some(LinkPreview { entries, scroll: 0 });
@@ -2947,7 +3202,9 @@ impl NotesWidget {
         // the board marker (see `board.rs`). Gates every board-only
         // arm below so a plain note's normal-mode behavior is
         // unchanged.
-        let board_ctx = st.focus == SubFocus::Content
+        let group_view = st.list_group_sel.is_some();
+        let board_ctx = !group_view
+            && st.focus == SubFocus::Content
             && st
                 .active
                 .and_then(|i| st.notes.get(i))
@@ -2987,10 +3244,12 @@ impl NotesWidget {
                 self.create_note();
                 EventResult::Handled
             }
-            KeyCode::Char('d') | KeyCode::Char('-')
-                if st.focus == SubFocus::List && st.list_group_sel.is_some() =>
-            {
+            KeyCode::Char('d') | KeyCode::Char('-') if group_view => {
                 st.set_status("Select a note to delete");
+                EventResult::Handled
+            }
+            KeyCode::Char('i') | KeyCode::Char('t') if group_view => {
+                st.set_status("Group view is read-only — select a note to edit");
                 EventResult::Handled
             }
             KeyCode::Char('d') | KeyCode::Char('-') => {
@@ -3147,6 +3406,13 @@ impl NotesWidget {
                 EventResult::Handled
             }
             KeyCode::Char('l') | KeyCode::Right => {
+                st.focus = SubFocus::Content;
+                EventResult::Handled
+            }
+            // `e` in the list reads the selected row in the content
+            // pane — the only keyboard way into a group's combined
+            // view, since h/l/Enter on a group walk the tree.
+            KeyCode::Char('e') if st.focus == SubFocus::List => {
                 st.focus = SubFocus::Content;
                 EventResult::Handled
             }
