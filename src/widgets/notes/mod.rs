@@ -1992,6 +1992,10 @@ impl Widget for NotesWidget {
                 "collapse / expand a `Group>Note` group",
             ),
             ("Space (list)", "toggle selected subtree"),
+            (
+                "e (list)",
+                "focus content; on a group, read its combined notes",
+            ),
             ("gg / G", "scroll to top / bottom"),
             ("y", "yank entire note to clipboard"),
             ("Ctrl-A / Ctrl-E", "line start / end (EDIT mode)"),
@@ -2231,10 +2235,12 @@ impl NotesWidget {
             for _ in 0..footer_rows.saturating_sub(1) {
                 footer_lines.push(Line::from(""));
             }
-            footer_lines.push(Line::from(Span::styled(
-                "  n new note  ·  d delete",
-                self.theme.text_dim,
-            )));
+            let footer = if st.list_group_sel.is_some() {
+                "  e read group  ·  n new"
+            } else {
+                "  n new note  ·  d delete"
+            };
+            footer_lines.push(Line::from(Span::styled(footer, self.theme.text_dim)));
             frame.render_widget(Paragraph::new(footer_lines), footer_rect);
         }
         // Divider column — always rendered. Pure visual separator
@@ -2793,7 +2799,7 @@ impl NotesWidget {
         let hint = if content_focused {
             "  READ-ONLY group · j/k scroll · h list · y copy all"
         } else {
-            "  READ-ONLY group · l to focus · y copy all"
+            "  READ-ONLY group · e to read · y copy all"
         };
         self.render_content_footer(frame, area, body_height, footer_rows, hint);
     }
@@ -3400,6 +3406,13 @@ impl NotesWidget {
                 EventResult::Handled
             }
             KeyCode::Char('l') | KeyCode::Right => {
+                st.focus = SubFocus::Content;
+                EventResult::Handled
+            }
+            // `e` in the list reads the selected row in the content
+            // pane — the only keyboard way into a group's combined
+            // view, since h/l/Enter on a group walk the tree.
+            KeyCode::Char('e') if st.focus == SubFocus::List => {
                 st.focus = SubFocus::Content;
                 EventResult::Handled
             }

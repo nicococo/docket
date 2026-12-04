@@ -1178,7 +1178,10 @@ fn group_view_blocks_edit_delete_and_board_toggle() {
     seed_bodies(&w, &["Shopping\nmilk", "Work>TODOs\nship it"]);
     w.handle_key(key(KeyCode::Char('j')));
     for focus in [SubFocus::List, SubFocus::Content] {
-        w.state.lock().unwrap().focus = focus;
+        if focus == SubFocus::Content {
+            w.handle_key(key(KeyCode::Char('e')));
+        }
+        assert_eq!(w.state.lock().unwrap().focus, focus);
         for c in ['i', 'd', '-', 't'] {
             w.handle_key(key(KeyCode::Char(c)));
         }
@@ -1190,21 +1193,57 @@ fn group_view_blocks_edit_delete_and_board_toggle() {
 }
 
 #[test]
-fn group_view_scrolls_and_leaving_it_restores_single_note() {
+fn keyboard_reaches_group_content_scrolls_and_returns() {
     let mut w = make_widget();
     let long: String = (0..80).map(|i| format!("line {i}\n")).collect();
     let body = format!("Work>Log\n{long}");
     seed_bodies(&w, &["Shopping\nmilk", &body]);
     w.handle_key(key(KeyCode::Char('j')));
+    assert_eq!(cursor_label(&w), "Work");
+    assert!(render_text(&w).contains("e read group"));
+
+    w.handle_key(key(KeyCode::Char('e')));
+    assert_eq!(w.state.lock().unwrap().focus, SubFocus::Content);
     render_text(&w);
-    w.state.lock().unwrap().focus = SubFocus::Content;
-    w.handle_key(key(KeyCode::Char('j')));
-    assert_eq!(w.state.lock().unwrap().content_scroll, 1);
-    w.state.lock().unwrap().focus = SubFocus::List;
+    let text = render_text(&w);
+    assert!(
+        text.contains("Work>Log") && text.contains("line 0 "),
+        "{text}"
+    );
+    for _ in 0..3 {
+        w.handle_key(key(KeyCode::Char('j')));
+    }
+    {
+        let st = w.state.lock().unwrap();
+        assert_eq!(st.content_scroll, 3, "j scrolls the combined view");
+        assert_eq!(st.list_group_sel.as_deref(), Some("Work"));
+    }
+    let text = render_text(&w);
+    assert!(text.contains("line 1 "), "{text}");
+    assert!(!text.contains("line 0 "), "scrolled past the top: {text}");
+
+    w.handle_key(key(KeyCode::Char('h')));
+    assert_eq!(w.state.lock().unwrap().focus, SubFocus::List);
+    assert_eq!(cursor_label(&w), "Work");
     w.handle_key(key(KeyCode::Char('k')));
     let text = render_text(&w);
     assert!(text.contains("milk"), "{text}");
     assert!(!text.contains("READ-ONLY"), "{text}");
+}
+
+#[test]
+fn group_tree_gestures_are_unchanged_by_e() {
+    let mut w = make_widget();
+    seed_bodies(&w, &["Shopping\nmilk", "Work>TODOs\nship it"]);
+    w.handle_key(key(KeyCode::Char('j')));
+    w.handle_key(key(KeyCode::Enter));
+    assert!(w.state.lock().unwrap().expanded.contains("Work"));
+    assert_eq!(w.state.lock().unwrap().focus, SubFocus::List);
+    w.handle_key(key(KeyCode::Char('h')));
+    w.handle_key(key(KeyCode::Char('l')));
+    assert!(w.state.lock().unwrap().expanded.contains("Work"));
+    w.handle_key(key(KeyCode::Char('l')));
+    assert_eq!(cursor_label(&w), "TODOs");
 }
 
 #[test]
