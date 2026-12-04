@@ -1398,6 +1398,10 @@ pub fn render_partial(
         .as_ref()
         .expect("cache validated above is non-None");
 
+    // Ratatui resets the new buffer each frame; sparse widgets inherit this
+    // base on the full path and need the same background on tick frames.
+    frame.render_widget(Block::default().style(state.theme.text_plain), area);
+
     // Mirror what `render` does for the chrome split so we know the
     // widget grid's `main_area`. Chrome is always re-painted from
     // scratch — it's a single row and cheap.
@@ -1496,6 +1500,7 @@ pub fn render_partial(
             // change width. The border lives on zoom_rect (outside inner_rect), so
             // clearing here loses nothing.
             frame.render_widget(Clear, inner_rect);
+            frame.render_widget(Block::default().style(state.theme.text_plain), inner_rect);
             if let Some(widget) = state.manager.get(&zoom.widget_id) {
                 widget.render(frame, inner_rect, true);
             }

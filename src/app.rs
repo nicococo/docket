@@ -1516,6 +1516,82 @@ mod tests {
 
     #[cfg(feature = "widget-notes")]
     #[test]
+    fn notes_keypress_and_tick_backgrounds_match_full_render() {
+        use crate::widgets::{
+            notes::{NotesConfig, NotesWidget},
+            Widget,
+        };
+        use crossterm::event::KeyEvent;
+        use ratatui::backend::TestBackend;
+
+        let dir =
+            std::env::temp_dir().join(format!("docket-background-test-{}", std::process::id()));
+        for theme_name in ["lagoon", "notes"] {
+            let theme = Arc::new(Theme::from_name(theme_name));
+            let mut notes = NotesWidget::with_config(
+                "main".into(),
+                NotesConfig {
+                    notes_dir: Some(dir.to_string_lossy().into_owned()),
+                    ..Default::default()
+                },
+                theme.clone(),
+            );
+            notes.handle_key(KeyEvent::new(KeyCode::Char('+'), KeyModifiers::NONE));
+            let mut app = App::new(Config::default());
+            app.theme = theme;
+            app.manager = WidgetManager::new();
+            app.manager.register_boxed(Box::new(notes));
+            app.focus_order = vec!["notes".into()];
+            let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+            for zoomed in [false, true] {
+                app.zoom_target = zoomed.then(|| ZoomTarget {
+                    widget_id: "notes".into(),
+                });
+                let mut cache = ui::PartialDrawCache::default();
+                for code in [
+                    KeyCode::Char('a'),
+                    KeyCode::Char('b'),
+                    KeyCode::Left,
+                    KeyCode::Backspace,
+                ] {
+                    app.dispatch_key(KeyEvent::new(code, KeyModifiers::NONE));
+                    for force_full in [true, false, false] {
+                        terminal
+                            .draw(|frame| {
+                                ui::render_partial(
+                                    frame,
+                                    &app.render_state(),
+                                    &HashSet::from(["notes".into()]),
+                                    force_full,
+                                    &mut cache,
+                                )
+                            })
+                            .unwrap();
+                        let actual = terminal.backend().buffer().clone();
+                        terminal
+                            .draw(|frame| ui::render(frame, &app.render_state()))
+                            .unwrap();
+                        let expected = terminal.backend().buffer();
+                        for (index, cell) in actual.content.iter().enumerate() {
+                            // The wall-clock cursor blink can flip between these draws.
+                            let cursor_bg = app.theme.text_selected.fg.unwrap();
+                            if cell.bg == cursor_bg || expected.content[index].bg == cursor_bg {
+                                continue;
+                            }
+                            assert_eq!(
+                                cell.bg, expected.content[index].bg,
+                                "{theme_name}, zoomed={zoomed}, full={force_full}, cell={index}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(feature = "widget-notes")]
+    #[test]
     fn editing_notes_owns_global_keys_in_both_layouts() {
         use crate::widgets::{
             notes::{NotesConfig, NotesWidget},
